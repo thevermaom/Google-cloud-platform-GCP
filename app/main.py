@@ -1,9 +1,7 @@
-"""Backoffice app: DNS -> Load Balancer -> Cloud Run -> Cloud SQL + Redis + GCS.
+"""Masala Corner on Cloud Run: DNS -> Load Balancer -> Cloud Run -> Cloud SQL + Redis + GCS.
 
-  /          guestbook website (web.py)
-  /api       JSON index
+  /          restaurant menu & orders website (web.py + static/index.html)
   /e2e       write to Cloud SQL, Redis and GCS, read back (used by the CI smoke test)
-  /visits    current state of all three as JSON
   /healthz   liveness
 """
 import json
@@ -16,23 +14,8 @@ from fastapi.responses import JSONResponse
 import web
 from services import bucket, db_pool, redis_client, revision
 
-app = FastAPI(title="backoffice")
+app = FastAPI(title="Masala Corner", docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(web.router)
-
-
-@app.get("/api")
-def api_index():
-    return {
-        "service": "backoffice",
-        "revision": revision(),
-        "endpoints": {
-            "/": "interactive website",
-            "/api/hello, /api/messages, /api/photos, /api/whoami": "website API (each response includes a timed trace)",
-            "/healthz": "liveness",
-            "/e2e": "write to Cloud SQL, Redis and GCS, read back",
-            "/visits": "read current state from all three",
-        },
-    }
 
 
 @app.get("/healthz")
@@ -83,26 +66,3 @@ def e2e(request: Request):
     result["ok"] = all(result[k]["ok"] for k in ("cloud_sql", "redis", "gcs"))
     return JSONResponse(result, status_code=200 if result["ok"] else 500)
 
-
-@app.get("/visits")
-def visits():
-    out = {}
-    try:
-        with db_pool().connection() as conn:
-            rows = conn.execute(
-                "SELECT id, created_at, client_ip, revision FROM visits ORDER BY id DESC LIMIT 10"
-            ).fetchall()
-        out["cloud_sql_last_10"] = [
-            {"id": r[0], "created_at": r[1].isoformat(), "client_ip": r[2], "revision": r[3]} for r in rows
-        ]
-    except Exception as e:  # noqa: BLE001
-        out["cloud_sql_error"] = repr(e)
-    try:
-        out["redis_counter"] = redis_client().get("visits:counter")
-    except Exception as e:  # noqa: BLE001
-        out["redis_error"] = repr(e)
-    try:
-        out["gcs_objects"] = [b.name for b in bucket().list_blobs(prefix="visits/", max_results=10)]
-    except Exception as e:  # noqa: BLE001
-        out["gcs_error"] = repr(e)
-    return out

@@ -1,70 +1,47 @@
-"""Interactive website for non-technical visitors.
+"""Masala Corner: restaurant menu & orders.
 
-The page (static/index.html) calls the JSON API below. Every API response
-contains a "trace": the list of real calls this request made to Cloud SQL,
-Redis and Cloud Storage, each timed on the server. The page animates that
-trace on the architecture diagram and explains it in plain words.
+  Cloud SQL      -> menu_items, orders, order_items
+  Redis          -> menu cache (menu:v1, 60 s), "popular today" ranking, rate limits
+  Cloud Storage  -> one receipt per order (receipts/<code>.html)
 
-  Cloud SQL      -> guestbook messages and photo records   (table: notes)
-  Redis          -> visitor counter, 30 s cache of messages, write rate limit
-  Cloud Storage  -> photo files                            (objects: uploads/...)
+Customer pages need no login. Kitchen endpoints need the PIN in the
+X-Kitchen-Pin header (env KITCHEN_PIN, from Secret Manager).
 """
+import hmac
+import html
 import json
-import re
+import os
+import secrets
 import time
-import urllib.request
-import uuid
-from contextlib import contextmanager
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from services import bucket, db_pool, redis_client, revision
+from services import bucket, db_pool, redis_client
 
 router = APIRouter()
 
 STATIC = Path(__file__).parent / "static"
-STARTED = time.time()
-
-MSG_CACHE = "guestbook:messages"
-CACHE_TTL = 30
-VISITORS = "site:visitors"
-WRITES_PER_MINUTE = 10
-MAX_PHOTO_BYTES = 3 * 1024 * 1024
-IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+MENU_CACHE = "menu:v1"
+MENU_TTL = 60
+TAX_PERCENT = 5
+STATUSES = ["received", "preparing", "ready", "served"]
+CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 # ---------------------------------------------------------------- helpers
 
-_meta: dict[str, str] = {}
+
+def ok(status: int = 200, **data) -> JSONResponse:
+    return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-def metadata(path: str) -> str:
-    """Read from the Cloud Run metadata server (which container / region am I?)."""
-    if path not in _meta:
-        try:
-            req = urllib.request.Request(
-                f"http://metadata.google.internal/computeMetadata/v1/{path}",
-                headers={"Metadata-Flavor": "Google"},
-            )
-            _meta[path] = urllib.request.urlopen(req, timeout=1).read().decode()
-        except Exception:  # noqa: BLE001
-            _meta[path] = ""
-    return _meta[path]
-
-
-def served_by() -> dict:
-    instance = metadata("instance/id")
-    region = metadata("instance/region").rsplit("/", 1)[-1]
-    return {
-        "revision": revision(),
-        "container": instance[-8:] if instance else "local",
-        "region": region or "local",
-        "uptime_s": int(time.time() - STARTED),
-    }
+def err(status: int, message: str) -> JSONResponse:
+    return ok(status, error=message)
 
 
 def client_ip(request: Request) -> str:
@@ -75,80 +52,112 @@ def client_ip(request: Request) -> str:
     return xff[0] if xff else (request.client.host if request.client else "")
 
 
-def edge(request: Request) -> dict:
-    xff = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
-    return {
-        "host": request.headers.get("host", ""),
-        "client_ip": client_ip(request),
-        "lb_ip": xff[-1] if len(xff) >= 2 else "",
-    }
-
-
-class Trace:
-    """Records every backend call made while handling one request."""
-
-    def __init__(self, request: Request):
-        self.request = request
-        self.steps: list[dict] = []
-        self.t0 = time.perf_counter()
-
-    @contextmanager
-    def step(self, node: str, title: str, detail: str = ""):
-        rec = {"node": node, "title": title, "detail": detail}
-        t = time.perf_counter()
-        try:
-            yield rec
-        except Exception as ex:
-            rec["error"] = f"{type(ex).__name__}: {str(ex)[:200]}"
-            raise
-        finally:
-            rec["ms"] = round((time.perf_counter() - t) * 1000, 1)
-            self.steps.append(rec)
-
-    def reply(self, status: int = 200, **data) -> JSONResponse:
-        body = {
-            "ok": status < 400,
-            "steps": self.steps,
-            "server_ms": round((time.perf_counter() - self.t0) * 1000, 1),
-            "served_by": served_by(),
-            "edge": edge(self.request),
-            **data,
-        }
-        return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
-
-    def fail(self, ex: Exception) -> JSONResponse:
-        return self.reply(500, error=f"{type(ex).__name__}: {str(ex)[:200]}")
-
-
-def allowed_to_write(tr: Trace) -> bool:
-    """Simple per-visitor rate limit, kept in Redis."""
-    ip = client_ip(tr.request)
-    key = f"ratelimit:{ip}:{int(time.time() // 60)}"
-    with tr.step("redis", "Checked you aren't sending too much", f"INCR {key}") as s:
+def over_limit(request: Request, bucket_name: str, per_minute: int) -> bool:
+    key = f"ratelimit:{bucket_name}:{client_ip(request)}:{int(time.time() // 60)}"
+    try:
         r = redis_client()
         n = r.incr(key)
         r.expire(key, 90)
-        s["result"] = f"{n} of {WRITES_PER_MINUTE} allowed this minute"
-    return n <= WRITES_PER_MINUTE
+        return n > per_minute
+    except Exception:  # noqa: BLE001  (if Redis is down, don't block orders)
+        return False
 
 
-def iso(ts) -> str:
-    return ts.astimezone(timezone.utc).isoformat()
+def popular_key() -> str:
+    return "popular:" + datetime.now(IST).strftime("%Y-%m-%d")
 
 
-def sniff_image(data: bytes) -> str | None:
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data[:6] in (b"GIF87a", b"GIF89a"):
-        return "image/gif"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
+def load_menu() -> tuple[list[dict], str]:
+    r = redis_client()
+    try:
+        cached = r.get(MENU_CACHE)
+        if cached:
+            return json.loads(cached), "redis"
+    except Exception:  # noqa: BLE001
+        pass
+    with db_pool().connection() as conn:
+        rows = conn.execute(
+            "SELECT id, category, name, description, price, emoji, veg, available "
+            "FROM menu_items ORDER BY sort, id"
+        ).fetchall()
+    items = [
+        dict(id=a, category=b, name=c, description=d, price=e, emoji=f, veg=g, available=h)
+        for a, b, c, d, e, f, g, h in rows
+    ]
+    try:
+        r.set(MENU_CACHE, json.dumps(items), ex=MENU_TTL)
+    except Exception:  # noqa: BLE001
+        pass
+    return items, "sql"
+
+
+def order_dict(row, items) -> dict:
+    oid, code, customer, table_no, note, status, subtotal, tax, total, receipt, created, updated = row
+    return {
+        "id": oid,
+        "code": code,
+        "customer": customer,
+        "table": table_no,
+        "note": note,
+        "status": status,
+        "subtotal": subtotal,
+        "tax": tax,
+        "total": total,
+        "has_receipt": bool(receipt),
+        "created_at": created.isoformat(),
+        "updated_at": updated.isoformat(),
+        "items": [{"name": n, "price": p, "qty": q} for n, p, q in items],
+    }
+
+
+ORDER_COLS = "id, code, customer, table_no, note, status, subtotal, tax, total, receipt_object, created_at, updated_at"
+
+
+def fetch_order(conn, where: str, arg) -> dict | None:
+    row = conn.execute(f"SELECT {ORDER_COLS} FROM orders WHERE {where}", (arg,)).fetchone()
+    if not row:
+        return None
+    items = conn.execute(
+        "SELECT name, price, qty FROM order_items WHERE order_id = %s ORDER BY name", (row[0],)
+    ).fetchall()
+    return order_dict(row, items)
+
+
+def render_receipt(order: dict) -> str:
+    e = lambda v: html.escape(str(v))  # noqa: E731
+    when = datetime.fromisoformat(order["created_at"]).astimezone(IST).strftime("%d %b %Y, %I:%M %p IST")
+    lines = "".join(
+        f"<tr><td>{e(i['qty'])} × {e(i['name'])}</td><td>₹{i['price'] * i['qty']}</td></tr>" for i in order["items"]
+    )
+    note = f"<p><b>Note:</b> {e(order['note'])}</p>" if order["note"] else ""
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Receipt {e(order['code'])}</title>
+<style>body{{font:15px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;max-width:420px;margin:32px auto;padding:0 16px;color:#222}}
+h1{{font-size:22px;margin:0}}table{{width:100%;border-collapse:collapse;margin:14px 0}}td{{padding:6px 0;border-bottom:1px dashed #ccc}}
+td:last-child{{text-align:right}}.t td{{border:0;font-weight:700}}.m{{color:#666;font-size:13px}}</style></head><body>
+<h1>Masala Corner</h1><p class="m">Receipt · Order <b>{e(order['code'])}</b><br>{e(when)}<br>
+{e(order['customer'])} · {e(order['table'])}</p>
+<table>{lines}
+<tr><td class="m">Subtotal</td><td class="m">₹{order['subtotal']}</td></tr>
+<tr><td class="m">GST 5%</td><td class="m">₹{order['tax']}</td></tr>
+<tr class="t"><td>Total</td><td>₹{order['total']}</td></tr></table>{note}
+<p class="m">Thank you! Stored in Google Cloud Storage.</p></body></html>"""
+
+
+def kitchen_ok(request: Request) -> JSONResponse | None:
+    """Returns an error response if the kitchen PIN is missing or wrong."""
+    pin = os.environ.get("KITCHEN_PIN", "")
+    if not pin:
+        return err(503, "Kitchen is not configured.")
+    if over_limit(request, "pin", 30):
+        return err(429, "Too many attempts. Wait a minute.")
+    given = request.headers.get("x-kitchen-pin", "")
+    if not hmac.compare_digest(given.encode(), pin.encode()):
+        return err(401, "Wrong PIN.")
     return None
 
 
-# ---------------------------------------------------------------- page
+# ---------------------------------------------------------------- pages
 
 
 @router.get("/", include_in_schema=False)
@@ -156,188 +165,210 @@ def home():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
 
-# ---------------------------------------------------------------- API
+# ---------------------------------------------------------------- customer API
 
 
-@router.get("/api/hello")
-def hello(request: Request):
-    tr = Trace(request)
+@router.get("/api/menu")
+def menu():
     try:
-        with tr.step("redis", "Counted you as a visitor", f"INCR {VISITORS}") as s:
-            visitors = redis_client().incr(VISITORS)
-            s["result"] = f"You are visitor number {visitors}"
-        with tr.step(
-            "sql",
-            "Counted what's in the guestbook",
-            "SELECT count(*) … FROM notes",
-        ) as s:
-            with db_pool().connection() as conn:
-                messages, photos = conn.execute(
-                    "SELECT count(*) FILTER (WHERE file_object IS NULL), count(*) FILTER (WHERE file_object IS NOT NULL) FROM notes"
-                ).fetchone()
-            s["result"] = f"{messages} messages and {photos} photos"
+        items, source = load_menu()
     except Exception as ex:  # noqa: BLE001
-        return tr.fail(ex)
-    return tr.reply(stats={"visitors": visitors, "messages": messages, "photos": photos})
+        return err(500, f"Menu unavailable: {type(ex).__name__}")
+    popular = []
+    try:
+        popular = [int(i) for i in redis_client().zrevrange(popular_key(), 0, 2)]
+    except Exception:  # noqa: BLE001
+        pass
+    return ok(items=items, popular=popular, source=source)
 
 
-@router.get("/api/messages")
-def read_messages(request: Request):
-    tr = Trace(request)
+class Line(BaseModel):
+    id: int
+    qty: int
+
+
+class NewOrder(BaseModel):
+    customer: str = ""
+    table: str = ""
+    note: str = ""
+    items: list[Line] = []
+
+
+@router.post("/api/orders")
+def place_order(request: Request, body: NewOrder):
+    customer = body.customer.strip()[:40]
+    table = body.table.strip()[:20]
+    note = body.note.strip()[:200]
+    if not customer:
+        return err(400, "Please enter your name.")
+    if not table:
+        return err(400, "Please choose a table or takeaway.")
+    qty: dict[int, int] = {}
+    for line in body.items:
+        if line.qty > 0:
+            qty[line.id] = min(qty.get(line.id, 0) + line.qty, 20)
+    if not qty:
+        return err(400, "Your cart is empty.")
+    if len(qty) > 30:
+        return err(400, "Too many different dishes in one order.")
+    if over_limit(request, "order", 5):
+        return err(429, "Too many orders from you just now. Please wait a minute.")
+
+    try:
+        with db_pool().connection() as conn:  # one transaction
+            rows = conn.execute(
+                "SELECT id, name, price, available FROM menu_items WHERE id = ANY(%s)", (list(qty),)
+            ).fetchall()
+            found = {r[0]: r for r in rows}
+            missing = [i for i in qty if i not in found]
+            if missing:
+                return err(400, "Some dishes are no longer on the menu. Please refresh.")
+            sold_out = [found[i][1] for i in qty if not found[i][3]]
+            if sold_out:
+                return err(409, f"Sorry, sold out: {', '.join(sold_out)}. Please remove it from your cart.")
+
+            subtotal = sum(found[i][2] * q for i, q in qty.items())
+            tax = (subtotal * TAX_PERCENT + 50) // 100  # round half up, same as the page
+            total = subtotal + tax
+            for _ in range(5):
+                code = "".join(secrets.choice(CODE_CHARS) for _ in range(6))
+                if not conn.execute("SELECT 1 FROM orders WHERE code = %s", (code,)).fetchone():
+                    break
+            oid = conn.execute(
+                "INSERT INTO orders (code, customer, table_no, note, subtotal, tax, total) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (code, customer, table, note, subtotal, tax, total),
+            ).fetchone()[0]
+            for i, q in qty.items():
+                conn.execute(
+                    "INSERT INTO order_items (order_id, item_id, name, price, qty) VALUES (%s, %s, %s, %s, %s)",
+                    (oid, i, found[i][1], found[i][2], q),
+                )
+            order = fetch_order(conn, "id = %s", oid)
+    except Exception as ex:  # noqa: BLE001
+        return err(500, f"Could not place the order: {type(ex).__name__}")
+
+    # Receipt -> Cloud Storage (the order is already saved even if this fails)
+    try:
+        obj = f"receipts/{code}.html"
+        bucket().blob(obj).upload_from_string(render_receipt(order), content_type="text/html; charset=utf-8")
+        with db_pool().connection() as conn:
+            conn.execute("UPDATE orders SET receipt_object = %s WHERE id = %s", (obj, oid))
+        order["has_receipt"] = True
+    except Exception:  # noqa: BLE001
+        pass
+
+    # Popular today -> Redis sorted set
     try:
         r = redis_client()
-        with tr.step("redis", "Looked in fast memory first", f"GET {MSG_CACHE}") as s:
-            cached = r.get(MSG_CACHE)
-            s["result"] = "Found a saved copy, no need to ask the database" if cached else "Nothing saved yet (or it expired)"
-        if cached:
-            messages, source = json.loads(cached), "redis"
-        else:
-            with tr.step(
-                "sql",
-                "Read the messages from the database",
-                "SELECT … FROM notes WHERE file_object IS NULL ORDER BY id DESC LIMIT 30",
-            ) as s:
-                with db_pool().connection() as conn:
-                    rows = conn.execute(
-                        "SELECT id, author, message, created_at FROM notes "
-                        "WHERE file_object IS NULL ORDER BY id DESC LIMIT 30"
-                    ).fetchall()
-                messages = [{"id": a, "name": b, "text": c, "at": iso(d)} for a, b, c, d in rows]
-                s["result"] = f"Got {len(messages)} messages"
-            with tr.step("redis", "Saved a copy in fast memory", f"SET {MSG_CACHE} EX {CACHE_TTL}") as s:
-                r.set(MSG_CACHE, json.dumps(messages), ex=CACHE_TTL)
-                s["result"] = f"The next {CACHE_TTL} seconds of visitors get it instantly"
-            source = "sql"
-    except Exception as ex:  # noqa: BLE001
-        return tr.fail(ex)
-    return tr.reply(messages=messages, source=source)
+        key = popular_key()
+        for i, q in qty.items():
+            r.zincrby(key, q, str(i))
+        r.expire(key, 2 * 86400)
+    except Exception:  # noqa: BLE001
+        pass
+
+    return ok(201, order=order)
 
 
-class NewMessage(BaseModel):
-    name: str = ""
-    text: str = ""
-
-
-@router.post("/api/messages")
-def write_message(request: Request, body: NewMessage):
-    tr = Trace(request)
-    name = body.name.strip()[:40] or "Anonymous"
-    text = body.text.strip()[:280]
-    if not text:
-        return tr.reply(400, error="Please write a message first.")
+@router.get("/api/orders/{code}")
+def get_order(code: str):
+    code = code.upper()[:12]
     try:
-        if not allowed_to_write(tr):
-            return tr.reply(429, error="Slow down a little: try again in a minute.")
-        with tr.step(
-            "sql",
-            "Saved your message permanently",
-            "INSERT INTO notes (author, message) VALUES (…) RETURNING id",
-        ) as s:
-            with db_pool().connection() as conn:
-                new_id, created = conn.execute(
-                    "INSERT INTO notes (author, message) VALUES (%s, %s) RETURNING id, created_at",
-                    (name, text),
-                ).fetchone()
-            s["result"] = f"Stored as entry #{new_id}"
-        with tr.step("redis", "Threw away the old saved copy", f"DEL {MSG_CACHE}") as s:
-            redis_client().delete(MSG_CACHE)
-            s["result"] = "So the next reader sees your message, not an old list"
+        with db_pool().connection() as conn:
+            order = fetch_order(conn, "code = %s", code)
     except Exception as ex:  # noqa: BLE001
-        return tr.fail(ex)
-    return tr.reply(message={"id": new_id, "name": name, "text": text, "at": iso(created)})
+        return err(500, f"Could not load the order: {type(ex).__name__}")
+    if not order:
+        return err(404, "Order not found.")
+    return ok(order=order)
 
 
-@router.get("/api/photos")
-def list_photos(request: Request):
-    tr = Trace(request)
-    try:
-        with tr.step(
-            "sql",
-            "Looked up the photo list",
-            "SELECT … FROM notes WHERE file_object IS NOT NULL ORDER BY id DESC LIMIT 12",
-        ) as s:
-            with db_pool().connection() as conn:
-                rows = conn.execute(
-                    "SELECT id, author, message, created_at FROM notes "
-                    "WHERE file_object IS NOT NULL ORDER BY id DESC LIMIT 12"
-                ).fetchall()
-            s["result"] = f"{len(rows)} photos"
-    except Exception as ex:  # noqa: BLE001
-        return tr.fail(ex)
-    photos = [{"id": a, "name": b, "caption": c, "at": iso(d), "url": f"/files/{a}"} for a, b, c, d in rows]
-    return tr.reply(photos=photos)
-
-
-@router.post("/api/photos")
-def upload_photo(
-    request: Request,
-    file: UploadFile = File(...),
-    name: str = Form(""),
-    caption: str = Form(""),
-):
-    tr = Trace(request)
-    name = name.strip()[:40] or "Anonymous"
-    caption = caption.strip()[:140] or "(no caption)"
-    data = file.file.read(MAX_PHOTO_BYTES + 1)
-    if len(data) > MAX_PHOTO_BYTES:
-        return tr.reply(400, error="That photo is bigger than 3 MB. Please pick a smaller one.")
-    ctype = sniff_image(data)
-    if ctype is None:
-        return tr.reply(400, error="Only PNG, JPEG, GIF or WebP pictures, please.")
-    try:
-        if not allowed_to_write(tr):
-            return tr.reply(429, error="Slow down a little: try again in a minute.")
-        ext = ctype.split("/")[1].replace("jpeg", "jpg")
-        obj = f"uploads/{uuid.uuid4().hex[:12]}.{ext}"
-        with tr.step(
-            "gcs",
-            "Stored your photo in file storage",
-            f"upload gs://{bucket().name}/{obj}",
-        ) as s:
-            bucket().blob(obj).upload_from_string(data, content_type=ctype)
-            s["result"] = f"{len(data) / 1024:.0f} KB saved"
-        with tr.step(
-            "sql",
-            "Recorded the photo in the database",
-            "INSERT INTO notes (author, message, file_object) VALUES (…)",
-        ) as s:
-            with db_pool().connection() as conn:
-                new_id, created = conn.execute(
-                    "INSERT INTO notes (author, message, file_name, file_object) VALUES (%s, %s, %s, %s) "
-                    "RETURNING id, created_at",
-                    (name, caption, f"photo.{ext}", obj),
-                ).fetchone()
-            s["result"] = f"Entry #{new_id} points to the file"
-    except Exception as ex:  # noqa: BLE001
-        return tr.fail(ex)
-    photo = {"id": new_id, "name": name, "caption": caption, "at": iso(created), "url": f"/files/{new_id}"}
-    return tr.reply(photo=photo)
-
-
-@router.get("/api/whoami")
-def whoami(request: Request):
-    return Trace(request).reply()
-
-
-@router.get("/files/{note_id}")
-def download(note_id: int):
-    """Photos live in a private bucket; the app server fetches them for you."""
+@router.get("/receipts/{code}")
+def receipt(code: str):
+    code = code.upper()[:12]
     with db_pool().connection() as conn:
-        row = conn.execute("SELECT file_object FROM notes WHERE id = %s", (note_id,)).fetchone()
+        row = conn.execute("SELECT receipt_object FROM orders WHERE code = %s", (code,)).fetchone()
     if not row or not row[0]:
-        return Response("Not found", status_code=404)
+        return Response("Receipt not found", status_code=404)
     blob = bucket().get_blob(row[0])
     if blob is None:
-        return Response("File missing", status_code=404)
-    data = blob.download_as_bytes()
-    ctype = blob.content_type if blob.content_type in IMAGE_TYPES else "application/octet-stream"
-    disposition = "inline" if ctype in IMAGE_TYPES else "attachment"
+        return Response("Receipt not found", status_code=404)
     return Response(
-        data,
-        media_type=ctype,
+        blob.download_as_bytes(),
+        media_type="text/html; charset=utf-8",
         headers={
-            "Content-Disposition": disposition,
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
             "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "public, max-age=3600",
+            "Cache-Control": "private, max-age=300",
         },
     )
+
+
+# ---------------------------------------------------------------- kitchen API
+
+
+@router.post("/api/kitchen/login")
+def kitchen_login(request: Request):
+    return kitchen_ok(request) or ok(ok=True)
+
+
+@router.get("/api/kitchen/orders")
+def kitchen_orders(request: Request):
+    if denied := kitchen_ok(request):
+        return denied
+    with db_pool().connection() as conn:
+        rows = conn.execute(
+            f"SELECT {ORDER_COLS} FROM orders "
+            "WHERE created_at > now() - interval '24 hours' "
+            "  AND (status <> 'served' OR updated_at > now() - interval '2 hours') "
+            "ORDER BY id DESC LIMIT 80"
+        ).fetchall()
+        ids = [r[0] for r in rows]
+        items: dict[int, list] = {i: [] for i in ids}
+        if ids:
+            for oid, n, p, q in conn.execute(
+                "SELECT order_id, name, price, qty FROM order_items WHERE order_id = ANY(%s) ORDER BY name", (ids,)
+            ).fetchall():
+                items[oid].append((n, p, q))
+    return ok(orders=[order_dict(r, items[r[0]]) for r in rows])
+
+
+class StatusChange(BaseModel):
+    status: str
+
+
+@router.post("/api/kitchen/orders/{oid}/status")
+def kitchen_status(request: Request, oid: int, body: StatusChange):
+    if denied := kitchen_ok(request):
+        return denied
+    if body.status not in STATUSES:
+        return err(400, "Unknown status.")
+    with db_pool().connection() as conn:
+        row = conn.execute(
+            "UPDATE orders SET status = %s, updated_at = now() WHERE id = %s RETURNING id", (body.status, oid)
+        ).fetchone()
+    if not row:
+        return err(404, "Order not found.")
+    return ok(ok=True)
+
+
+class Availability(BaseModel):
+    available: bool
+
+
+@router.post("/api/kitchen/menu/{item_id}")
+def kitchen_menu(request: Request, item_id: int, body: Availability):
+    if denied := kitchen_ok(request):
+        return denied
+    with db_pool().connection() as conn:
+        row = conn.execute(
+            "UPDATE menu_items SET available = %s WHERE id = %s RETURNING id", (body.available, item_id)
+        ).fetchone()
+    if not row:
+        return err(404, "Dish not found.")
+    try:
+        redis_client().delete(MENU_CACHE)  # customers see the change immediately
+    except Exception:  # noqa: BLE001
+        pass
+    return ok(ok=True)

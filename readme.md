@@ -95,22 +95,20 @@ gcloud storage ls gs://$PROJECT_ID-app-data/visits/
 curl -s https://<service>-<hash>.asia-south1.run.app/  # direct URL → 404/403 (ingress is LB-only), as intended
 ```
 
-## The interactive website
+## The website: Masala Corner (restaurant menu & orders)
 
-Open `http://<LB_IP>.nip.io/`. It's written for non-technical visitors. Every button sends a real request, and the page animates the path that request takes on an architecture diagram. Each step is explained in plain words, with times measured on the server.
+Open `http://<LB_IP>.nip.io/`. The page is [app/static/index.html](app/static/index.html) and the API is [app/web.py](app/web.py).
 
-- Page: [app/static/index.html](app/static/index.html), with no build step and no external libraries.
-- API: [app/web.py](app/web.py). Every response includes `steps`, the real backend calls this request made, each timed.
+- **Menu:** browse dishes by category, add them to a cart, choose a table, and place an order.
+- **My orders:** live status (Received → Preparing → Ready → Served) and a receipt.
+- **Kitchen:** for staff, behind a PIN. An orders board moves orders along, and dishes can be marked sold out. To see the PIN: `cd infra && terraform output -raw kitchen_pin`.
 
-| Button | Cloud SQL | Redis | Cloud Storage |
-|---|---|---|---|
-| (page load) | `SELECT count(*)` | `INCR site:visitors` | — |
-| Read messages | `SELECT … LIMIT 30`, only if the cache is empty | `GET guestbook:messages`; on a miss, `SET … EX 30` | — |
-| Save my message | `INSERT INTO notes` | rate limit `INCR`; `DEL guestbook:messages` | — |
-| Upload photo | `INSERT` (stores the object path) | rate limit `INCR` | upload to `uploads/<id>.<ext>` |
-| Ask the server | — | — | — (reports the Cloud Run container and version) |
-
-Writes are limited to 10 per minute per visitor. Only images (PNG, JPEG, GIF, WebP, up to 3 MB, checked by file signature) are accepted. Photos are served through the app from the private bucket.
+| Service | What it does here |
+|---|---|
+| Cloud SQL | `menu_items` (seeded on first start), `orders`, `order_items`. Totals are always computed on the server. |
+| Redis | the menu cache `menu:v1` (60 s, cleared when the kitchen changes availability), the "Popular today" ranking `popular:<date>` (a sorted set), and rate limits |
+| Cloud Storage | one receipt per order at `receipts/<code>.html`, served by the app from the private bucket |
+| Secret Manager | the DB password and the kitchen PIN, passed to Cloud Run as env vars |
 
 ## Cost and cleanup
 

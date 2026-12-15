@@ -56,6 +56,28 @@ resource "google_secret_manager_secret_version" "db_password" {
   secret_data = random_password.db.result
 }
 
+# ---------- Kitchen PIN for the restaurant staff page ----------
+resource "random_password" "kitchen_pin" {
+  length  = 6
+  special = false
+  upper   = false
+  lower   = false
+  numeric = true
+}
+
+resource "google_secret_manager_secret" "kitchen_pin" {
+  secret_id = "kitchen-pin"
+  replication {
+    auto {}
+  }
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_version" "kitchen_pin" {
+  secret      = google_secret_manager_secret.kitchen_pin.id
+  secret_data = random_password.kitchen_pin.result
+}
+
 # ---------- Memorystore (≈ ElastiCache Redis) ----------
 resource "google_redis_instance" "cache" {
   name               = "app-redis"

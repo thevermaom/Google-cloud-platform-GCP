@@ -17,6 +17,12 @@ resource "google_secret_manager_secret_iam_member" "runtime_db_password" {
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "runtime_kitchen_pin" {
+  secret_id = google_secret_manager_secret.kitchen_pin.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
 resource "google_project_iam_member" "runtime_sql_client" {
   project = var.project_id
   role    = "roles/cloudsql.client"

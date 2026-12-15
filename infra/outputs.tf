@@ -18,6 +18,12 @@ output "redis_host" {
   value = google_redis_instance.cache.host
 }
 
+output "kitchen_pin" {
+  description = "PIN for the Kitchen tab. Show with: terraform output -raw kitchen_pin"
+  value       = random_password.kitchen_pin.result
+  sensitive   = true
+}
+
 output "bucket" {
   value = google_storage_bucket.data.name
 }

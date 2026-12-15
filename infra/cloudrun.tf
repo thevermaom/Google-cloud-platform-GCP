@@ -70,6 +70,15 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
       env {
+        name = "KITCHEN_PIN"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.kitchen_pin.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
         name  = "REDIS_HOST"
         value = google_redis_instance.cache.host
       }
@@ -96,6 +105,8 @@ resource "google_cloud_run_v2_service" "app" {
   depends_on = [
     google_secret_manager_secret_iam_member.runtime_db_password,
     google_secret_manager_secret_version.db_password,
+    google_secret_manager_secret_iam_member.runtime_kitchen_pin,
+    google_secret_manager_secret_version.kitchen_pin,
   ]
 }
 
