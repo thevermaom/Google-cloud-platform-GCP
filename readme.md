@@ -95,18 +95,22 @@ gcloud storage ls gs://$PROJECT_ID-app-data/visits/
 curl -s https://<service>-<hash>.asia-south1.run.app/  # direct URL → 404/403 (ingress is LB-only), as intended
 ```
 
-## The guestbook website
+## The interactive website
 
-Open `http://<LB_IP>.nip.io/`. It's a small guestbook ([app/web.py](app/web.py)) that shows each service at work:
+Open `http://<LB_IP>.nip.io/`. It's written for non-technical visitors. Every button sends a real request, and the page animates the path that request takes on an architecture diagram. Each step is explained in plain words, with times measured on the server.
 
-| Action | Cloud SQL | Redis | Cloud Storage |
+- Page: [app/static/index.html](app/static/index.html), with no build step and no external libraries.
+- API: [app/web.py](app/web.py). Every response includes `steps`, the real backend calls this request made, each timed.
+
+| Button | Cloud SQL | Redis | Cloud Storage |
 |---|---|---|---|
-| Open the page | `SELECT … FROM notes` (only if the cache is empty) | `INCR site:views`; `GET`/`SET notes:list` (60 s cache) | — |
-| Post a note | `INSERT INTO notes …` | `DEL notes:list` (clears the cache) | uploads the attachment to `uploads/…` |
-| Delete a note | `DELETE FROM notes …` | `DEL notes:list` | deletes the attachment |
-| Click an attachment | looks up the object path | — | Cloud Run streams the file from the private bucket |
+| (page load) | `SELECT count(*)` | `INCR site:visitors` | — |
+| Read messages | `SELECT … LIMIT 30`, only if the cache is empty | `GET guestbook:messages`; on a miss, `SET … EX 30` | — |
+| Save my message | `INSERT INTO notes` | rate limit `INCR`; `DEL guestbook:messages` | — |
+| Upload photo | `INSERT` (stores the object path) | rate limit `INCR` | upload to `uploads/<id>.<ext>` |
+| Ask the server | — | — | — (reports the Cloud Run container and version) |
 
-The page shows whether the list came from **Cloud SQL** or from the **Redis cache**. After every action, a "What just happened" box lists each step.
+Writes are limited to 10 per minute per visitor. Only images (PNG, JPEG, GIF, WebP, up to 3 MB, checked by file signature) are accepted. Photos are served through the app from the private bucket.
 
 ## Cost and cleanup
 

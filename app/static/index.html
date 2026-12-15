@@ -310,9 +310,11 @@ function addStep(s) {
 }
 const fmtMs = ms => (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + " ms";
 function ago(seconds) {
-  if (seconds < 60) return `${seconds} seconds ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} minutes ago`;
-  return `${(seconds / 3600).toFixed(1)} hours ago`;
+  const n = (v, unit) => `${v} ${unit}${v === 1 ? "" : "s"} ago`;
+  if (seconds < 60) return n(seconds, "second");
+  if (seconds < 3600) return n(Math.round(seconds / 60), "minute");
+  if (seconds < 86400) return n(Math.round(seconds / 3600), "hour");
+  return n(Math.round(seconds / 86400), "day");
 }
 function since(iso) {
   return ago(Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000)));
