@@ -1,0 +1,7 @@
+# cp terraform.tfvars.example terraform.tfvars  and fill in
+project_id  = "your-project-id"
+region      = "asia-south1" # Mumbai (or asia-south2 = Delhi)
+github_repo = "your-github-user/your-repo"
+
+# Optional: your own domain (e.g. on Cloudflare). Empty = <LB_IP>.nip.io
+domain = ""

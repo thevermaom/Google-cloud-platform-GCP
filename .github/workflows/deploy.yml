@@ -1,0 +1,57 @@
+name: Deploy app to Cloud Run
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # needed for keyless auth (Workload Identity Federation)
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: ${{ vars.GCP_REGION }}
+  SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.AR_REPO }}/backoffice:${{ github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build and push image to Artifact Registry
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" app
+          docker push "$IMAGE"
+
+      # Only the image changes; env/secrets/VPC/scaling stay as Terraform set them.
+      - name: Deploy new revision
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --image "$IMAGE" \
+            --region "$REGION" \
+            --project "$PROJECT_ID" \
+            --quiet
+
+      - name: Smoke test through the load balancer (DNS -> LB -> Cloud Run -> SQL/Redis/GCS)
+        if: ${{ vars.APP_URL != '' }}
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "${{ vars.APP_URL }}/e2e"; then echo; exit 0; fi
+            echo "not ready yet, retrying in 10s..."; sleep 10
+          done
+          exit 1
