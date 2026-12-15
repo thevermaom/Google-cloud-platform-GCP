@@ -1,6 +1,7 @@
-# STEP 1. Switch on the Google Cloud services we use.
+# main.tf - STEP 1: switch on the Google Cloud services we use.
 # A new project has most of them switched off.
 
+# A list of services, so we don't have to repeat the resource 12 times
 locals {
   apis = [
     "compute.googleapis.com",             # Network + load balancer
@@ -18,8 +19,9 @@ locals {
   ]
 }
 
+# Switch on each service in the list
 resource "google_project_service" "apis" {
-  for_each           = toset(local.apis) # One resource per API in the list
-  service            = each.value
-  disable_on_destroy = false # Leave APIs on if this folder is deleted
+  for_each           = toset(local.apis) # Make one of these for every item in the list above
+  service            = each.value        # The service name for this copy, e.g. "run.googleapis.com"
+  disable_on_destroy = false             # If this folder is ever deleted, leave the services switched on
 }

@@ -1,131 +1,246 @@
-/* Masala Corner: all the styling for index.html */
+/* style.css: how the page looks (colours, sizes, layout). */
+/* Each rule: "selector { property:value; ... }". The selector says which part of the page it styles. */
 
+/* ================= Colours and sizes used everywhere (change them here) ================= */
 :root{
-  --bg:#fbf7f1; --card:#fff; --ink:#2b211c; --muted:#7a6d64; --line:#ece4d9; --soft:#f4ede3;
-  --accent:#d9611c; --accent-ink:#fff; --veg:#1c8a3f; --nonveg:#b8352c; --ok:#1c8a3f; --warn:#c98a00;
-  --radius:16px;
+  --bg:#fbf7f1; --card:#fff; --ink:#2b211c; --muted:#7a6d64; --line:#ece4d9; --soft:#f4ede3; /* background, cards, text, grey text, borders, light fill */
+  --accent:#d9611c; --accent-ink:#fff; --veg:#1c8a3f; --nonveg:#b8352c; --ok:#1c8a3f; --warn:#c98a00; /* orange, white on orange, veg green, non-veg red, done green, yellow */
+  --radius:16px; /* how round the corners of cards are */
 }
+/* Width and height include the padding and border (easier sizing) */
 *{box-sizing:border-box}
+/* The whole page: no outer gap, cream background, dark text, system font */
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif}
+/* Buttons and form boxes use the same font as the page */
 button,input,select,textarea{font:inherit;color:inherit}
+/* A centred column, at most 1180px wide, with a gap at the sides */
 .wrap{max-width:1180px;margin:0 auto;padding-left:20px;padding-right:20px}
+/* Anything marked "hidden" is really hidden */
 [hidden]{display:none!important}
 
-/* header */
+/* ================= Top bar ================= */
+/* White bar that stays at the top while scrolling */
 header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+/* Logo on the left, tabs on the right, 64px tall */
 .bar{display:flex;align-items:center;gap:16px;height:64px}
+/* Logo + name; pushes the tabs to the right */
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;margin-right:auto}
+/* Orange rounded square with the 🍛 */
 .brand .logo{width:38px;height:38px;border-radius:11px;background:var(--accent);display:grid;place-items:center;font-size:20px}
+/* "Masala Corner" */
 .brand b{font-size:18px;letter-spacing:-.01em;display:block;line-height:1.1}
+/* "Mumbai · Order from your table" */
 .brand small{color:var(--muted);font-size:12.5px}
+/* The row of tabs */
 nav{display:flex;gap:4px}
+/* One tab: rounded, grey, bold */
 nav a{padding:8px 14px;border-radius:999px;text-decoration:none;color:var(--muted);font-weight:600;font-size:15px;white-space:nowrap}
+/* The tab that's open */
 nav a.on{background:var(--soft);color:var(--ink)}
+/* The orange number badge on "My orders" */
 nav .count{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:999px;background:var(--accent);color:#fff;font-size:12px;margin-left:4px;padding:0 6px}
+/* Small phones: hide the tagline, make tabs smaller */
 @media(max-width:560px){.brand small{display:none}nav a{padding:8px 10px;font-size:14px}}
 
-/* menu */
+/* ================= Menu ================= */
+/* Space around the heading */
 .hero{padding:28px 0 8px}
+/* Big heading; grows with the screen, between 26px and 36px */
 .hero h1{margin:0;font-size:clamp(26px,4vw,36px);letter-spacing:-.02em}
+/* Grey sub-heading */
 .hero p{margin:6px 0 0;color:var(--muted)}
+/* Row of category buttons; scrolls sideways; sticks under the top bar */
 .cats{display:flex;gap:8px;overflow-x:auto;padding:14px 0;position:sticky;top:64px;background:var(--bg);z-index:10;scrollbar-width:none}
+/* Hide its scrollbar in Chrome/Safari */
 .cats::-webkit-scrollbar{display:none}
+/* One category button */
 .cats button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+/* The selected category button (dark) */
 .cats button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+/* Two columns: dishes (flexible) + cart (360px). Space at the bottom for the phone bar. */
 .layout{display:grid;grid-template-columns:1fr 360px;gap:28px;align-items:start;padding-bottom:110px}
+/* Tablets and phones: one column */
 @media(max-width:960px){.layout{grid-template-columns:1fr}}
+/* Category heading (e.g. "Mains"); scroll-margin keeps it below the sticky bars when jumped to */
 .cat h2{font-size:20px;margin:18px 0 12px;scroll-margin-top:130px}
+/* Grid of dish cards: as many 250px+ columns as fit */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+/* One dish card */
 .dish{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;gap:6px;position:relative}
+/* Emoji next to name + description */
 .dish .top{display:flex;gap:12px;align-items:flex-start}
+/* The emoji tile */
 .dish .emoji{flex:none;width:58px;height:58px;border-radius:14px;background:var(--soft);display:grid;place-items:center;font-size:30px}
+/* Dish name */
 .dish h3{margin:0;font-size:16px;line-height:1.25}
+/* Dish description (grey) */
 .dish p{margin:2px 0 0;font-size:13.5px;color:var(--muted)}
+/* Price on the left, Add button on the right, at the bottom of the card */
 .dish .bottom{display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding-top:8px}
+/* The price */
 .price{font-weight:700;font-size:16px}
+/* Veg / non-veg square (green or red, colour set by --c) */
 .mark{display:inline-grid;place-items:center;width:14px;height:14px;border:1.5px solid var(--c);border-radius:3px;margin-right:6px;vertical-align:-1px}
+/* The dot inside that square */
 .mark::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
+/* "🔥 Popular today" label */
 .badge{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 8px;background:#fff1e6;color:var(--accent);margin-top:4px}
+/* Sold-out dish: faded */
 .dish.out{opacity:.55}
+/* Sold-out dish: grey emoji */
 .dish.out .emoji{filter:grayscale(1)}
+/* "Sold out" text */
 .soldout{font-size:13px;font-weight:700;color:var(--nonveg)}
+/* The "Add" button (orange outline) */
 .add{border:1.5px solid var(--accent);color:var(--accent);background:#fff;border-radius:10px;padding:6px 18px;font-weight:700;cursor:pointer}
+/* "Add" button when the mouse is over it */
 .add:hover{background:#fff6ef}
+/* The "− 2 +" quantity control (orange) */
 .stepper{display:inline-flex;align-items:center;border-radius:10px;background:var(--accent);color:#fff;font-weight:700}
+/* Its − and + buttons */
 .stepper button{border:0;background:none;color:#fff;width:34px;height:34px;font-size:18px;cursor:pointer;border-radius:10px}
+/* The number in the middle */
 .stepper span{min-width:22px;text-align:center;font-variant-numeric:tabular-nums}
+/* Smaller − and + in the cart */
 .stepper.sm button{width:28px;height:28px;font-size:16px}
 
-/* cart */
+/* ================= Cart ================= */
+/* The cart box; stays in view while scrolling (desktop) */
 .cart{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;position:sticky;top:140px}
+/* "Your order" heading */
 .cart h2{margin:0 0 10px;font-size:18px}
+/* One cart line: name | − 1 + | price */
 .line{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--soft);font-size:14.5px}
+/* The price on a cart line, right-aligned */
 .line .amt{min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+/* Grey "nothing here" messages */
 .empty{color:var(--muted);font-size:14.5px;padding:10px 0}
+/* The totals block */
 .sums{margin:10px 0 14px;font-size:14px;color:var(--muted)}
+/* One totals row: label left, amount right */
 .sums div{display:flex;justify-content:space-between;padding:2px 0}
+/* The "Total" row: bigger and bold */
 .sums .total{color:var(--ink);font-size:17px;font-weight:700;padding-top:6px}
+/* One form field (label + box) */
 .field{display:block;margin-bottom:10px}
+/* The label text above the box */
 .field span{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+/* The text boxes and drop-down */
 .field input,.field select,.field textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fff}
+/* The note box: at least 56px tall, can be made taller */
 .field textarea{min-height:56px;resize:vertical}
+/* Big orange button ("Place order", "Open kitchen") */
 .primary{width:100%;border:0;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700;padding:13px 16px;cursor:pointer;font-size:16px}
+/* Big button when it can't be clicked */
 .primary:disabled{opacity:.5;cursor:not-allowed}
+/* Red error message */
 .error{color:var(--nonveg);font-size:14px;margin:8px 0 0;font-weight:600}
+/* Hide the error line when there's no error */
 .error:empty{display:none}
+/* The cart's ✕ button: hidden on desktop */
 .cart-close{display:none}
+/* The phone "View order" bar: hidden on desktop */
 .mobile-bar{display:none}
+/* Tablets and phones: */
 @media(max-width:960px){
+  /* the cart becomes a panel that slides up from the bottom (hidden below the screen at first) */
   .cart{position:fixed;inset:auto 0 0 0;top:auto;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;z-index:40;transform:translateY(105%);transition:transform .25s ease;box-shadow:0 -10px 40px rgba(0,0,0,.18)}
+  /* the cart when it's open: slid up into view */
   .cart.open{transform:none}
+  /* the ✕ button is shown, top right */
   .cart-close{display:block;position:absolute;right:14px;top:12px;border:0;background:var(--soft);border-radius:999px;width:32px;height:32px;cursor:pointer}
+  /* the orange "View order" bar floats at the bottom */
   .mobile-bar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:30;border:0;border-radius:14px;background:var(--accent);color:#fff;padding:14px 18px;font-weight:700;justify-content:space-between;align-items:center;box-shadow:0 8px 24px rgba(217,97,28,.35);cursor:pointer}
+  /* dark see-through layer behind the open cart */
   .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:35}
 }
 
-/* orders */
+/* ================= My orders ================= */
+/* Space around the "My orders" and "Kitchen" pages */
 .page{padding:28px 0 60px}
+/* Page heading */
 .page h1{margin:0 0 4px;font-size:clamp(24px,3.5vw,32px)}
+/* Page sub-heading */
 .page>p{margin:0 0 20px;color:var(--muted)}
+/* List of order cards, at most 760px wide */
 .orders{display:grid;gap:16px;max-width:760px}
+/* One order card */
 .order{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+/* The order you just placed: orange outline */
 .order.fresh{border-color:var(--accent);box-shadow:0 0 0 4px #fde6d6}
+/* Top of the card: code on the left, table + time on the right */
 .order .head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+/* The order code, big and spaced out */
 .order .code{font-size:20px;font-weight:800;letter-spacing:.06em}
+/* Small grey text */
 .order .meta{color:var(--muted);font-size:13.5px}
+/* The 4-step progress tracker */
 .track{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0 12px;position:relative}
+/* The grey line behind the 4 steps */
 .track::before{content:"";position:absolute;top:17px;left:12.5%;right:12.5%;height:3px;background:var(--soft)}
+/* The green line showing progress (its width is set by app.js) */
 .track .fill{position:absolute;top:17px;left:12.5%;height:3px;background:var(--ok);transition:width .5s}
+/* One step (icon + label) */
 .step{text-align:center;position:relative;font-size:12.5px;color:var(--muted)}
+/* The round icon of a step not reached yet: grey and faded */
 .step i{display:grid;place-items:center;width:36px;height:36px;margin:0 auto 6px;border-radius:50%;background:var(--soft);font-style:normal;font-size:17px;position:relative;z-index:1;filter:grayscale(1);opacity:.6;transition:.3s}
+/* A finished step: light green */
 .step.done i{background:#e3f3e8;filter:none;opacity:1}
+/* The current step: solid green with a glow */
 .step.now i{background:var(--ok);filter:none;opacity:1;box-shadow:0 0 0 5px #d6efdf}
+/* Labels of finished and current steps: dark and bold */
 .step.done,.step.now{color:var(--ink);font-weight:600}
+/* List of dishes in an order */
 .items{font-size:14.5px;margin:0;padding:0;list-style:none}
+/* One dish line: name left, price right */
 .items li{display:flex;justify-content:space-between;padding:3px 0}
+/* Bottom of the card: total left, receipt link right */
 .order .foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--soft);gap:10px;flex-wrap:wrap}
+/* Orange links ("View receipt ↗") */
 .link{color:var(--accent);font-weight:600;text-decoration:none}
+/* Plain white button ("🔒 Lock") */
 .ghost{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer}
 
-/* kitchen */
+/* ================= Kitchen ================= */
+/* The PIN box */
 .pin{max-width:340px;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+/* The board: 4 columns side by side */
 .board{display:grid;grid-template-columns:repeat(4,minmax(220px,1fr));gap:14px;overflow-x:auto;padding-bottom:6px}
+/* Tablets and phones: swipe sideways between columns */
 @media(max-width:960px){.board{grid-template-columns:repeat(4,minmax(240px,82vw));scroll-snap-type:x mandatory}.col{scroll-snap-align:start}}
+/* One column (Received / Preparing / Ready / Served) */
 .col{background:var(--soft);border-radius:var(--radius);padding:12px;min-height:200px}
+/* Column heading with the count on the right */
 .col h3{margin:2px 4px 10px;font-size:15px;display:flex;justify-content:space-between}
+/* The count in the heading */
 .col h3 span{color:var(--muted);font-weight:600}
+/* One order ticket */
 .ticket{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+/* Ticket first line: table left, code right */
 .ticket .t1{display:flex;justify-content:space-between;font-weight:700}
+/* Ticket second line: customer + time */
 .ticket .t2{color:var(--muted);font-size:13px;margin-bottom:6px}
+/* Dishes on the ticket */
 .ticket ul{margin:0 0 8px;padding:0;list-style:none;font-size:14.5px}
+/* The customer's note: yellow box */
 .ticket .note{background:#fff6dd;border-radius:8px;padding:6px 8px;font-size:13px;margin-bottom:8px}
+/* The "Start preparing / Mark ready / Mark served" button */
 .ticket button{width:100%;border:0;border-radius:9px;padding:8px;font-weight:700;cursor:pointer;background:var(--ink);color:#fff}
+/* Order waiting more than 20 minutes: red time */
 .ticket.late .t2{color:var(--nonveg);font-weight:600}
+/* Grid of dish checkboxes */
 .avail{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:10px}
+/* One dish checkbox row */
 .avail label{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;font-size:14.5px}
+/* The checkbox itself (green when ticked) */
 .avail input{width:18px;height:18px;accent-color:var(--ok)}
+/* Row above the board: summary left, Lock button right */
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
 
+/* ================= Everywhere ================= */
+/* Small grey line at the bottom of the page */
 footer{color:var(--muted);font-size:12.5px;padding:10px 0 30px;text-align:center}
+/* Pop-up message at the bottom (e.g. "Order placed!") */
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:14.5px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+/* People who turned off animations in their device settings: no sliding or fading */
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

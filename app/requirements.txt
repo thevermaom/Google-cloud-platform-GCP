@@ -1,6 +1,15 @@
+# requirements.txt: the Python libraries the app needs (installed by the Dockerfile).
+# Exact versions, so every build installs the same thing.
+
+# Web framework: turns Python functions into web pages and APIs
 fastapi==0.115.6
+# Web server that runs the FastAPI app
 uvicorn[standard]==0.34.0
+# Talks to PostgreSQL (Cloud SQL)
 psycopg[binary]==3.2.3
+# Keeps a few database connections open and reuses them (faster)
 psycopg-pool==3.2.4
+# Talks to Redis (Memorystore)
 redis==5.2.1
+# Talks to Cloud Storage buckets
 google-cloud-storage==2.19.0

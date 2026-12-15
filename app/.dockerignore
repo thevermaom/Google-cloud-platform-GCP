@@ -1,3 +1,8 @@
+# .dockerignore: files Docker should NOT copy into the image
+
+# Compiled Python files
 __pycache__
+# Compiled Python files outside __pycache__
 *.pyc
+# A local virtual environment
 .venv

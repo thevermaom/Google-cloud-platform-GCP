@@ -1,16 +1,25 @@
-# Files that must never go to GitHub
+# .gitignore: files that must never go to GitHub
 
-# Terraform: downloaded plugins, state files (they contain passwords), plan files
+# ---- Terraform ----
+# Downloaded plugins (big, re-created by `terraform init`)
 .terraform/
+# State files (they contain passwords; ours live in a GCS bucket instead)
 *.tfstate
+# State backups Terraform makes, e.g. terraform.tfstate.backup
 *.tfstate.*
+# Variable files (often hold secrets)
 *.tfvars
+# Saved plans from `terraform plan -out=tfplan`
 tfplan
+# Saved plans with other names
 *.tfplan
 
-# Python
+# ---- Python ----
+# Compiled Python files (re-created automatically)
 __pycache__/
+# A local virtual environment
 .venv/
 
-# macOS
+# ---- macOS ----
+# Finder's hidden folder-settings files
 .DS_Store

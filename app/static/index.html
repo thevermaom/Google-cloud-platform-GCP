@@ -1,92 +1,101 @@
-<!DOCTYPE html>
-<!-- Masala Corner: the page layout. Styling is in style.css, behaviour is in app.js. -->
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Masala Corner · Menu & Orders</title>
-<meta name="description" content="Browse the menu, order from your table and track your food live.">
-<link rel="stylesheet" href="/static/style.css">
+<!DOCTYPE html> <!-- Tells the browser this is a modern HTML page -->
+<!-- index.html: the page layout. How it looks is in style.css; what it does is in app.js. -->
+<!-- The page has 3 "views" (tabs): Menu, My orders, Kitchen. app.js shows one and hides the others. -->
+<html lang="en"> <!-- Start of the page; the language is English -->
+<head> <!-- Information about the page (not shown on screen) -->
+<meta charset="utf-8"> <!-- Use UTF-8 text, so ₹ and emoji work -->
+<meta name="viewport" content="width=device-width, initial-scale=1"> <!-- Fit the screen width on phones -->
+<title>Masala Corner · Menu & Orders</title> <!-- Text on the browser tab -->
+<meta name="description" content="Browse the menu, order from your table and track your food live."> <!-- Shown by search engines -->
+<link rel="stylesheet" href="/static/style.css"> <!-- Load the styling -->
 </head>
-<body>
+<body> <!-- Everything shown on screen -->
 
+<!-- ===== Top bar: logo + tabs ===== -->
 <header>
-  <div class="wrap bar">
+  <div class="wrap bar"> <!-- Centred row -->
+    <!-- Logo and name; clicking it goes to the menu -->
     <a class="brand" href="#menu"><span class="logo">🍛</span><span><b>Masala Corner</b><small>Mumbai · Order from your table</small></span></a>
-    <nav>
-      <a href="#menu" data-view="menu">Menu</a>
-      <a href="#orders" data-view="orders">My orders<span class="count" id="order-count" hidden></span></a>
-      <a href="#kitchen" data-view="kitchen">Kitchen</a>
+    <nav> <!-- The 3 tabs. app.js shows the matching view when the #part of the address changes. -->
+      <a href="#menu" data-view="menu">Menu</a> <!-- Tab 1 -->
+      <a href="#orders" data-view="orders">My orders<span class="count" id="order-count" hidden></span></a> <!-- Tab 2, with a small number badge -->
+      <a href="#kitchen" data-view="kitchen">Kitchen</a> <!-- Tab 3 -->
     </nav>
   </div>
 </header>
 
-<!-- ======================= MENU ======================= -->
+<!-- ======================= VIEW 1: MENU ======================= -->
 <section id="view-menu" class="wrap">
-  <div class="hero">
-    <h1>What would you like today?</h1>
-    <p>Add dishes to your order, pick your table, and we'll start cooking.</p>
+  <div class="hero"> <!-- Heading area -->
+    <h1>What would you like today?</h1> <!-- Big heading -->
+    <p>Add dishes to your order, pick your table, and we'll start cooking.</p> <!-- Sub-heading -->
   </div>
-  <div class="cats" id="cats"></div>
-  <div class="layout">
-    <div id="menu-list"><p class="empty">Loading the menu…</p></div>
+  <div class="cats" id="cats"></div> <!-- Category buttons (Starters, Mains...). Filled in by app.js. -->
+  <div class="layout"> <!-- Two columns: dishes on the left, cart on the right -->
+    <div id="menu-list"><p class="empty">Loading the menu…</p></div> <!-- The dishes. Filled in by app.js. -->
 
+    <!-- The cart. On phones it slides up from the bottom. -->
     <aside class="cart" id="cart" aria-label="Your order">
-      <button class="cart-close" id="cart-close" aria-label="Close">✕</button>
-      <h2>Your order</h2>
-      <div id="cart-lines"></div>
-      <div class="sums" id="cart-sums" hidden>
-        <div><span>Subtotal</span><span id="sum-sub"></span></div>
-        <div><span>GST (5%)</span><span id="sum-tax"></span></div>
-        <div class="total"><span>Total</span><span id="sum-total"></span></div>
+      <button class="cart-close" id="cart-close" aria-label="Close">✕</button> <!-- Close button (phones only) -->
+      <h2>Your order</h2> <!-- Cart heading -->
+      <div id="cart-lines"></div> <!-- One line per dish in the cart. Filled in by app.js. -->
+      <div class="sums" id="cart-sums" hidden> <!-- Totals (hidden while the cart is empty) -->
+        <div><span>Subtotal</span><span id="sum-sub"></span></div> <!-- Food total -->
+        <div><span>GST (5%)</span><span id="sum-tax"></span></div> <!-- Tax -->
+        <div class="total"><span>Total</span><span id="sum-total"></span></div> <!-- What you pay -->
       </div>
-      <form id="checkout">
+      <form id="checkout"> <!-- The order form. app.js sends it to /api/orders. -->
+        <!-- Name box -->
         <label class="field"><span>Your name</span><input name="customer" maxlength="40" autocomplete="given-name" required placeholder="e.g. Priya"></label>
-        <label class="field"><span>Table</span>
-          <select name="table" required>
-            <option value="">Choose…</option>
+        <label class="field"><span>Table</span> <!-- Table picker -->
+          <select name="table" required> <!-- app.js adds Table 1-12 and Takeaway -->
+            <option value="">Choose…</option> <!-- Shown until a table is picked -->
           </select>
         </label>
+        <!-- Optional note box -->
         <label class="field"><span>Note for the kitchen <small style="color:var(--muted);font-weight:400">(optional)</small></span><textarea name="note" maxlength="200" placeholder="Less spicy, no onion…"></textarea></label>
-        <button class="primary" id="place" type="submit" disabled>Place order</button>
-        <p class="error" id="cart-error"></p>
+        <button class="primary" id="place" type="submit" disabled>Place order</button> <!-- Order button (off while the cart is empty) -->
+        <p class="error" id="cart-error"></p> <!-- Error messages appear here -->
       </form>
     </aside>
   </div>
+  <!-- Phones only: a bar at the bottom that opens the cart -->
   <button class="mobile-bar" id="mobile-bar" hidden><span id="mb-items"></span><span>View order →</span></button>
-  <div class="scrim" id="scrim" hidden></div>
+  <div class="scrim" id="scrim" hidden></div> <!-- Phones only: dark background behind the open cart -->
 </section>
 
-<!-- ======================= MY ORDERS ======================= -->
-<section id="view-orders" class="wrap page" hidden>
-  <h1>My orders</h1>
-  <p>Status updates live as the kitchen works on your food.</p>
-  <div class="orders" id="orders"></div>
+<!-- ======================= VIEW 2: MY ORDERS ======================= -->
+<section id="view-orders" class="wrap page" hidden> <!-- Hidden until the "My orders" tab is clicked -->
+  <h1>My orders</h1> <!-- Heading -->
+  <p>Status updates live as the kitchen works on your food.</p> <!-- Sub-heading -->
+  <div class="orders" id="orders"></div> <!-- Order cards. Filled in by app.js (refreshed every 5 seconds). -->
 </section>
 
-<!-- ======================= KITCHEN ======================= -->
-<section id="view-kitchen" class="wrap page" hidden>
-  <h1>Kitchen</h1>
-  <p>For restaurant staff: move orders along and mark dishes as sold out.</p>
-  <form class="pin" id="pin-form">
+<!-- ======================= VIEW 3: KITCHEN ======================= -->
+<section id="view-kitchen" class="wrap page" hidden> <!-- Hidden until the "Kitchen" tab is clicked -->
+  <h1>Kitchen</h1> <!-- Heading -->
+  <p>For restaurant staff: move orders along and mark dishes as sold out.</p> <!-- Sub-heading -->
+  <form class="pin" id="pin-form"> <!-- PIN form, shown until the right PIN is entered -->
+    <!-- PIN box -->
     <label class="field"><span>Kitchen PIN</span><input name="pin" inputmode="numeric" autocomplete="off" required placeholder="••••••"></label>
-    <button class="primary" type="submit">Open kitchen</button>
-    <p class="error" id="pin-error"></p>
+    <button class="primary" type="submit">Open kitchen</button> <!-- Submit the PIN -->
+    <p class="error" id="pin-error"></p> <!-- "Wrong PIN" appears here -->
   </form>
-  <div id="kitchen" hidden>
-    <div class="toolbar">
-      <b id="k-summary"></b>
-      <button class="ghost" id="lock">🔒 Lock</button>
+  <div id="kitchen" hidden> <!-- The kitchen itself, shown after the right PIN -->
+    <div class="toolbar"> <!-- Row above the board -->
+      <b id="k-summary"></b> <!-- e.g. "2 open orders" -->
+      <button class="ghost" id="lock">🔒 Lock</button> <!-- Forget the PIN and hide the kitchen -->
     </div>
-    <div class="board" id="board"></div>
-    <h2 style="font-size:18px;margin:28px 0 4px">Menu availability</h2>
-    <p style="margin:0;color:var(--muted);font-size:14px">Untick a dish to show it as sold out to customers.</p>
-    <div class="avail" id="avail"></div>
+    <div class="board" id="board"></div> <!-- 4 columns: Received / Preparing / Ready / Served. Filled in by app.js. -->
+    <h2 style="font-size:18px;margin:28px 0 4px">Menu availability</h2> <!-- Heading -->
+    <p style="margin:0;color:var(--muted);font-size:14px">Untick a dish to show it as sold out to customers.</p> <!-- Help text -->
+    <div class="avail" id="avail"></div> <!-- One checkbox per dish. Filled in by app.js. -->
   </div>
 </section>
 
+<!-- Small line at the bottom of every page -->
 <footer class="wrap" id="footer">Menu cached in Redis · Orders in Cloud SQL · Receipts in Cloud Storage · Running on Google Cloud Run, Mumbai</footer>
 
-<script src="/static/app.js"></script>
+<script src="/static/app.js"></script> <!-- Load the code that makes the page work (last, so the page exists first) -->
 </body>
 </html>

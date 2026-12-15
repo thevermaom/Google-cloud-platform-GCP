@@ -1,4 +1,4 @@
-# Deploys the app to Cloud Run every time code in app/ is pushed to main.
+# deploy.yml: deploys the app to Cloud Run every time code in app/ is pushed to main.
 #
 # Steps: log in to Google (no keys) -> build the Docker image -> push it to Artifact Registry
 #        -> start the new version on Cloud Run -> test the live site through the load balancer
@@ -6,52 +6,62 @@
 # The values in vars.* are set in GitHub: repo -> Settings -> Secrets and variables -> Actions -> Variables
 # (they come from: cd terraform/github-actions && terraform output github_actions_variables)
 
-name: Deploy app to Cloud Run
+name: Deploy app to Cloud Run # Name shown in the GitHub "Actions" tab
 
+# When this workflow runs
 on:
-  push:
-    branches: [main]
-    paths:
-      - "app/**"
-      - ".github/workflows/deploy.yml"
-  workflow_dispatch: # Also allows a manual run from the Actions tab
+  push:                                # When code is pushed...
+    branches: [main]                   # ...to the main branch...
+    paths:                             # ...and one of these files changed:
+      - "app/**"                       # anything inside app/
+      - ".github/workflows/deploy.yml" # or this file
+  workflow_dispatch:                   # Also adds a "Run workflow" button in the Actions tab
 
+# What this workflow is allowed to do
 permissions:
-  contents: read  # Read the code
-  id-token: write # Get a GitHub ID token, used to log in to Google without a key
+  contents: read  # Read the code in the repo
+  id-token: write # Ask GitHub for an ID token, used to log in to Google without a key
 
+# Values used by the steps below ("$NAME" inside a step)
 env:
-  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-  REGION: ${{ vars.GCP_REGION }}
-  SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
-  # Image name, tagged with the commit ID so every deploy is traceable
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}    # GCP project, e.g. gold-gadget-457322-s4
+  REGION: ${{ vars.GCP_REGION }}            # Region, e.g. asia-south1
+  SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}    # Cloud Run service name, e.g. backoffice
+  # Full image name, tagged with the commit ID so every deploy can be traced back to its code
   IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.AR_REPO }}/backoffice:${{ github.sha }}
 
+# The work to do
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Get the code
-        uses: actions/checkout@v4
+  deploy:                  # One job called "deploy"
+    runs-on: ubuntu-latest # Run it on a fresh Linux machine from GitHub
+    steps:                 # The steps, run one after another
 
-      - name: Log in to Google Cloud (no key, see terraform/github-actions/)
-        uses: google-github-actions/auth@v2
+      - name: Get the code         # Step 1
+        uses: actions/checkout@v4  # Downloads this repo onto the machine
+
+      - name: Log in to Google Cloud (no key, see terraform/github-actions/) # Step 2
+        uses: google-github-actions/auth@v2                                  # Google's ready-made login step
         with:
-          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
-          service_account: ${{ vars.DEPLOYER_SA }}
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }} # Which GitHub trust setup to use
+          service_account: ${{ vars.DEPLOYER_SA }}             # Which Google account to act as
 
-      - name: Install gcloud
-        uses: google-github-actions/setup-gcloud@v2
+      - name: Install gcloud                          # Step 3
+        uses: google-github-actions/setup-gcloud@v2   # Installs the gcloud command-line tool
 
-      - name: Build the image and push it to Artifact Registry
+      - name: Build the image and push it to Artifact Registry # Step 4
         run: |
+          # Let Docker log in to Artifact Registry using the Google login from step 2
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          # Build the image from app/Dockerfile
           docker build -t "$IMAGE" app
+          # Upload the image to Artifact Registry
           docker push "$IMAGE"
 
       # Only the image changes. Env vars, passwords, network and scaling stay as Terraform set them.
-      - name: Start the new version on Cloud Run
+      - name: Start the new version on Cloud Run # Step 5
         run: |
+          # Deploy the new image: the service, image, region and project come from env above.
+          # --quiet: don't ask any questions.
           gcloud run deploy "$SERVICE" \
             --image "$IMAGE" \
             --region "$REGION" \
@@ -59,12 +69,15 @@ jobs:
             --quiet
 
       # Calls /e2e on the live site: DNS -> load balancer -> Cloud Run -> Cloud SQL, Redis, Cloud Storage.
-      # Retries for up to 5 minutes while the new version starts.
-      - name: Test the live site
-        if: ${{ vars.APP_URL != '' }}
+      - name: Test the live site            # Step 6
+        if: ${{ vars.APP_URL != '' }}       # Only if the website address is set
         run: |
+          # Try up to 30 times (5 minutes), while the new version starts
           for i in $(seq 1 30); do
+            # Call /e2e. -f: count an error page as a failure. If it works, the step passes.
             if curl -fsS "${{ vars.APP_URL }}/e2e"; then echo; exit 0; fi
+            # Not ready yet: wait 10 seconds and try again
             echo "not ready yet, retrying in 10s..."; sleep 10
           done
+          # Still failing after 5 minutes: mark the deploy as failed
           exit 1
