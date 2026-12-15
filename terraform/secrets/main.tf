@@ -1,32 +1,37 @@
-# Secret Manager: passwords live here, never in code.
-# Cloud Run reads them at startup as env vars.
-# Apply after: apis/.
+# STEP 5. Passwords, kept in Secret Manager (never in code or GitHub).
+# Cloud Run reads them when it starts.
 
 # ---- Database password ----
+
+# Make a random 24-character password
 resource "random_password" "db" {
   length  = 24
-  special = false # Letters and numbers only (avoids escaping problems)
+  special = false # Letters and numbers only
 }
 
+# A secret is a named box...
 resource "google_secret_manager_secret" "db_password" {
   secret_id = "db-password"
   replication {
-    auto {}
+    auto {} # Google decides where to keep copies
   }
 }
 
+# ...and this puts the password inside it
 resource "google_secret_manager_secret_version" "db_password" {
   secret      = google_secret_manager_secret.db_password.id
   secret_data = random_password.db.result
 }
 
-# ---- Kitchen PIN (staff page of the website) ----
+# ---- Kitchen PIN (for restaurant staff on the website) ----
+
+# Make a random 6-digit PIN
 resource "random_password" "kitchen_pin" {
   length  = 6
   special = false
   upper   = false
   lower   = false
-  numeric = true
+  numeric = true # Digits only
 }
 
 resource "google_secret_manager_secret" "kitchen_pin" {

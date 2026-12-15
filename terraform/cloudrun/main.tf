@@ -1,8 +1,11 @@
-# The Cloud Run service (similar to ECS), attached to the VPC.
-# Terraform owns its settings (env vars, secrets, network, scaling).
-# GitHub Actions owns the container image, so Terraform ignores image changes.
-# Apply after: vpc/, bucket/, secrets/, sql/, redis/, iam/.
+# STEP 9. Cloud Run: runs the app's container (like AWS ECS / Fargate).
+#
+# Who changes what:
+#   - Terraform (this file) sets the settings: network, env vars, passwords, scaling.
+#   - GitHub Actions sets the container image on every deploy.
+#   So Terraform is told to ignore the image (see "lifecycle" at the bottom).
 
+# Short names for values from other folders
 locals {
   vpc     = data.terraform_remote_state.vpc.outputs
   sql     = data.terraform_remote_state.sql.outputs
@@ -13,30 +16,30 @@ locals {
 resource "google_cloud_run_v2_service" "app" {
   name                = var.service_name
   location            = var.region
-  deletion_protection = false
+  deletion_protection = false # Allow terraform destroy
 
-  # Only reachable through the load balancer, not via the *.run.app URL
+  # Only the load balancer may send traffic here (the direct *.run.app URL is blocked)
   ingress = "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
 
   template {
-    service_account = data.terraform_remote_state.iam.outputs.runtime_sa_email
+    service_account = data.terraform_remote_state.iam.outputs.runtime_sa_email # Runs as the account from iam/
 
     scaling {
-      min_instance_count = 0 # Scale to zero when nobody visits
-      max_instance_count = 3
+      min_instance_count = 0 # No visitors = no containers = no cost
+      max_instance_count = 3 # At most 3 copies when busy
     }
 
-    # Direct VPC egress: private traffic (SQL, Redis) goes through our subnet
+    # Connect to our private network, so the app can reach Cloud SQL and Redis
     vpc_access {
       network_interfaces {
         network    = local.vpc.network_name
         subnetwork = local.vpc.subnet_name
       }
-      egress = "PRIVATE_RANGES_ONLY"
+      egress = "PRIVATE_RANGES_ONLY" # Only private traffic goes through the network
     }
 
     containers {
-      # Placeholder until the first GitHub Actions deploy replaces it
+      # A "hello" placeholder. GitHub Actions replaces it with our app.
       image = "us-docker.pkg.dev/cloudrun/container/hello"
 
       ports {
@@ -50,8 +53,9 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
 
+      # Settings the app reads (env vars)
       env {
-        name  = "DB_HOST"
+        name  = "DB_HOST" # Database private IP
         value = local.sql.private_ip
       }
       env {
@@ -63,7 +67,7 @@ resource "google_cloud_run_v2_service" "app" {
         value = local.sql.user_name
       }
       env {
-        name = "DB_PASS"
+        name = "DB_PASS" # Read from Secret Manager when the container starts
         value_source {
           secret_key_ref {
             secret  = local.secrets.db_password_secret_id
@@ -72,7 +76,7 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
       env {
-        name = "KITCHEN_PIN"
+        name = "KITCHEN_PIN" # Read from Secret Manager when the container starts
         value_source {
           secret_key_ref {
             secret  = local.secrets.kitchen_pin_secret_id
@@ -81,7 +85,7 @@ resource "google_cloud_run_v2_service" "app" {
         }
       }
       env {
-        name  = "REDIS_HOST"
+        name  = "REDIS_HOST" # Redis private IP
         value = local.redis.host
       }
       env {
@@ -97,15 +101,16 @@ resource "google_cloud_run_v2_service" "app" {
 
   lifecycle {
     ignore_changes = [
-      template[0].containers[0].image, # Deployed by GitHub Actions
-      client,
-      client_version,
-      scaling, # Service-level scaling block the API fills in on its own
+      template[0].containers[0].image, # Set by GitHub Actions, not Terraform
+      client,                          # Filled in by gcloud on deploy
+      client_version,                  # Filled in by gcloud on deploy
+      scaling,                         # Filled in by Google on its own
     ]
   }
 }
 
-# Anyone may call the service: ingress already limits traffic to the load balancer
+# Allow anyone to open the website.
+# Safe because "ingress" above only lets traffic in through the load balancer.
 resource "google_cloud_run_v2_service_iam_member" "public" {
   name     = google_cloud_run_v2_service.app.name
   location = google_cloud_run_v2_service.app.location

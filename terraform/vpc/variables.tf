@@ -1,4 +1,4 @@
-# Inputs used in this folder.
+# Settings for this folder. Change a default here to change it everywhere in this folder.
 
 variable "project_id" {
   description = "GCP project ID"
@@ -7,13 +7,13 @@ variable "project_id" {
 }
 
 variable "region" {
-  description = "Region for all regional resources (asia-south1 = Mumbai)"
+  description = "Region (asia-south1 = Mumbai)"
   type        = string
   default     = "asia-south1"
 }
 
 variable "subnet_cidr" {
-  description = "IP range of the app subnet (Cloud Run gets its private IPs from here)"
+  description = "Private IP range of the subnet"
   type        = string
   default     = "10.10.0.0/24"
 }

@@ -2,10 +2,7 @@ output "lb_ip" {
   value = google_compute_global_address.lb.address
 }
 
-output "domain" {
-  value = local.domain
-}
-
+# The website address (also used by github-actions/)
 output "app_url_http" {
   value = "http://${local.domain}"
 }

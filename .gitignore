@@ -1,10 +1,16 @@
+# Files that must never go to GitHub
+
+# Terraform: downloaded plugins, state files (they contain passwords), plan files
 .terraform/
 *.tfstate
 *.tfstate.*
-terraform.tfvars
-.terraform.lock.hcl.bak
-__pycache__/
-.venv/
-.DS_Store
+*.tfvars
 tfplan
 *.tfplan
+
+# Python
+__pycache__/
+.venv/
+
+# macOS
+.DS_Store

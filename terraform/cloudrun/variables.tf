@@ -1,4 +1,4 @@
-# Inputs used in this folder.
+# Settings for this folder. Change a default here to change it everywhere in this folder.
 
 variable "project_id" {
   description = "GCP project ID"
@@ -7,13 +7,13 @@ variable "project_id" {
 }
 
 variable "region" {
-  description = "Region for all regional resources (asia-south1 = Mumbai)"
+  description = "Region (asia-south1 = Mumbai)"
   type        = string
   default     = "asia-south1"
 }
 
 variable "service_name" {
-  description = "Cloud Run service name"
+  description = "Name of the Cloud Run service"
   type        = string
   default     = "backoffice"
 }

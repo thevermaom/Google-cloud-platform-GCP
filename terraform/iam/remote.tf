@@ -1,6 +1,6 @@
-# Reads outputs from other folders' state files (read-only).
+# Reads values (outputs) saved by other folders. Read-only.
 
-# Outputs of the bucket/ folder
+# Values from the bucket/ folder
 data "terraform_remote_state" "bucket" {
   backend = "gcs"
   config = {
@@ -9,7 +9,7 @@ data "terraform_remote_state" "bucket" {
   }
 }
 
-# Outputs of the secrets/ folder
+# Values from the secrets/ folder
 data "terraform_remote_state" "secrets" {
   backend = "gcs"
   config = {

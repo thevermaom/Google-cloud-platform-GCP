@@ -1,6 +1,6 @@
-# Reads outputs from other folders' state files (read-only).
+# Reads values (outputs) saved by other folders. Read-only.
 
-# Outputs of the cloudrun/ folder
+# Values from the cloudrun/ folder
 data "terraform_remote_state" "cloudrun" {
   backend = "gcs"
   config = {

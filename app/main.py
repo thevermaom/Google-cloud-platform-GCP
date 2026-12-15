@@ -1,68 +1,52 @@
-"""Masala Corner on Cloud Run: DNS -> Load Balancer -> Cloud Run -> Cloud SQL + Redis + GCS.
-
-  /          restaurant menu & orders website (web.py + static/index.html)
-  /e2e       write to Cloud SQL, Redis and GCS, read back (used by the CI smoke test)
-  /healthz   liveness
 """
-import json
-import uuid
-from datetime import datetime, timezone
+Masala Corner: the restaurant website. This file starts the app and connects all the pieces.
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+    main.py           <- you are here: creates the app
+    connections.py    Cloud SQL, Redis and Cloud Storage connections + database tables
+    starter_menu.py   the dishes added on first start
+    menu.py           GET  /api/menu
+    orders.py         POST /api/orders, GET /api/orders/{code}, GET /receipts/{code}
+    kitchen.py        staff-only endpoints (PIN)
+    health.py         GET  /healthz, GET /e2e
+    helpers.py        small shared helpers
+    static/           the web page: index.html, style.css, app.js
 
-import web
-from services import bucket, db_pool, redis_client, revision
+Run by Cloud Run with: uvicorn main:app   (see Dockerfile)
+"""
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+import health
+import kitchen
+import menu
+import orders
+
+STATIC = Path(__file__).parent / "static"
 
 app = FastAPI(title="Masala Corner", docs_url=None, redoc_url=None, openapi_url=None)
-app.include_router(web.router)
+
+# The API
+app.include_router(menu.router)
+app.include_router(orders.router)
+app.include_router(kitchen.router)
+app.include_router(health.router)
+
+# The web page and its CSS / JS files
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
-@app.get("/healthz")
-def healthz():
-    return {"status": "ok"}
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(STATIC / "index.html")
 
 
-@app.get("/e2e")
-def e2e(request: Request):
-    client_ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "")
-    now = datetime.now(timezone.utc).isoformat()
-    result = {"revision": revision(), "time": now}
-
-    # 1. Cloud SQL
-    try:
-        with db_pool().connection() as conn:
-            row = conn.execute(
-                "INSERT INTO visits (client_ip, revision) VALUES (%s, %s) RETURNING id",
-                (client_ip, revision()),
-            ).fetchone()
-            total = conn.execute("SELECT count(*) FROM visits").fetchone()[0]
-        visit_id = row[0]
-        result["cloud_sql"] = {"ok": True, "inserted_id": visit_id, "total_rows": total}
-    except Exception as e:  # noqa: BLE001
-        visit_id = None
-        result["cloud_sql"] = {"ok": False, "error": repr(e)}
-
-    # 2. Redis
-    try:
-        r = redis_client()
-        counter = r.incr("visits:counter")
-        r.set("visits:last", json.dumps({"id": visit_id, "time": now}))
-        result["redis"] = {"ok": True, "counter": counter, "last": json.loads(r.get("visits:last"))}
-    except Exception as e:  # noqa: BLE001
-        result["redis"] = {"ok": False, "error": repr(e)}
-
-    # 3. GCS
-    try:
-        name = f"visits/{now}-{uuid.uuid4().hex[:8]}.json"
-        payload = json.dumps({"visit_id": visit_id, "client_ip": client_ip, "time": now})
-        blob = bucket().blob(name)
-        blob.upload_from_string(payload, content_type="application/json")
-        read_back = json.loads(bucket().blob(name).download_as_text())
-        result["gcs"] = {"ok": True, "object": f"gs://{bucket().name}/{name}", "read_back": read_back}
-    except Exception as e:  # noqa: BLE001
-        result["gcs"] = {"ok": False, "error": repr(e)}
-
-    result["ok"] = all(result[k]["ok"] for k in ("cloud_sql", "redis", "gcs"))
-    return JSONResponse(result, status_code=200 if result["ok"] else 500)
-
+@app.middleware("http")
+async def always_fresh(request, call_next):
+    """Browsers check for a new version of the page, CSS and JS on every visit, so a deploy shows up at once."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response

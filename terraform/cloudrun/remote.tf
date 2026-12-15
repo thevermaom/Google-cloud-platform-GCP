@@ -1,6 +1,6 @@
-# Reads outputs from other folders' state files (read-only).
+# Reads values (outputs) saved by other folders. Read-only.
 
-# Outputs of the vpc/ folder
+# Values from the vpc/ folder
 data "terraform_remote_state" "vpc" {
   backend = "gcs"
   config = {
@@ -9,7 +9,7 @@ data "terraform_remote_state" "vpc" {
   }
 }
 
-# Outputs of the bucket/ folder
+# Values from the bucket/ folder
 data "terraform_remote_state" "bucket" {
   backend = "gcs"
   config = {
@@ -18,7 +18,7 @@ data "terraform_remote_state" "bucket" {
   }
 }
 
-# Outputs of the secrets/ folder
+# Values from the secrets/ folder
 data "terraform_remote_state" "secrets" {
   backend = "gcs"
   config = {
@@ -27,7 +27,7 @@ data "terraform_remote_state" "secrets" {
   }
 }
 
-# Outputs of the sql/ folder
+# Values from the sql/ folder
 data "terraform_remote_state" "sql" {
   backend = "gcs"
   config = {
@@ -36,7 +36,7 @@ data "terraform_remote_state" "sql" {
   }
 }
 
-# Outputs of the redis/ folder
+# Values from the redis/ folder
 data "terraform_remote_state" "redis" {
   backend = "gcs"
   config = {
@@ -45,7 +45,7 @@ data "terraform_remote_state" "redis" {
   }
 }
 
-# Outputs of the iam/ folder
+# Values from the iam/ folder
 data "terraform_remote_state" "iam" {
   backend = "gcs"
   config = {

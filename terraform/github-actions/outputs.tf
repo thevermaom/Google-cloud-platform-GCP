@@ -1,12 +1,4 @@
-output "wif_provider" {
-  value = google_iam_workload_identity_pool_provider.github.name
-}
-
-output "deployer_sa" {
-  value = google_service_account.deployer.email
-}
-
-# Copy into GitHub -> Settings -> Secrets and variables -> Actions -> Variables
+# Copy these into GitHub: repo -> Settings -> Secrets and variables -> Actions -> Variables
 output "github_actions_variables" {
   value = {
     GCP_PROJECT_ID    = var.project_id

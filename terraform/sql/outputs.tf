@@ -1,7 +1,4 @@
-output "instance_name" {
-  value = google_sql_database_instance.pg.name
-}
-
+# Used by cloudrun/ (passed to the app as env vars)
 output "private_ip" {
   value = google_sql_database_instance.pg.private_ip_address
 }

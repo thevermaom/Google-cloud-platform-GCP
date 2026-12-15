@@ -1,6 +1,6 @@
-# Reads outputs from other folders' state files (read-only).
+# Reads values (outputs) saved by other folders. Read-only.
 
-# Outputs of the artifact-registry/ folder
+# Values from the artifact-registry/ folder
 data "terraform_remote_state" "artifact_registry" {
   backend = "gcs"
   config = {
@@ -9,7 +9,7 @@ data "terraform_remote_state" "artifact_registry" {
   }
 }
 
-# Outputs of the iam/ folder
+# Values from the iam/ folder
 data "terraform_remote_state" "iam" {
   backend = "gcs"
   config = {
@@ -18,7 +18,7 @@ data "terraform_remote_state" "iam" {
   }
 }
 
-# Outputs of the cloudrun/ folder
+# Values from the cloudrun/ folder
 data "terraform_remote_state" "cloudrun" {
   backend = "gcs"
   config = {
@@ -27,7 +27,7 @@ data "terraform_remote_state" "cloudrun" {
   }
 }
 
-# Outputs of the load-balancer/ folder
+# Values from the load-balancer/ folder
 data "terraform_remote_state" "load_balancer" {
   backend = "gcs"
   config = {

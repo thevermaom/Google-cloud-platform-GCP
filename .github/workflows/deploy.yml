@@ -1,3 +1,11 @@
+# Deploys the app to Cloud Run every time code in app/ is pushed to main.
+#
+# Steps: log in to Google (no keys) -> build the Docker image -> push it to Artifact Registry
+#        -> start the new version on Cloud Run -> test the live site through the load balancer
+#
+# The values in vars.* are set in GitHub: repo -> Settings -> Secrets and variables -> Actions -> Variables
+# (they come from: cd terraform/github-actions && terraform output github_actions_variables)
+
 name: Deploy app to Cloud Run
 
 on:
@@ -6,40 +14,43 @@ on:
     paths:
       - "app/**"
       - ".github/workflows/deploy.yml"
-  workflow_dispatch:
+  workflow_dispatch: # Also allows a manual run from the Actions tab
 
 permissions:
-  contents: read
-  id-token: write # needed for keyless auth (Workload Identity Federation)
+  contents: read  # Read the code
+  id-token: write # Get a GitHub ID token, used to log in to Google without a key
 
 env:
   PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
   REGION: ${{ vars.GCP_REGION }}
   SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+  # Image name, tagged with the commit ID so every deploy is traceable
   IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.AR_REPO }}/backoffice:${{ github.sha }}
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Get the code
+        uses: actions/checkout@v4
 
-      - name: Authenticate to Google Cloud
+      - name: Log in to Google Cloud (no key, see terraform/github-actions/)
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.WIF_PROVIDER }}
           service_account: ${{ vars.DEPLOYER_SA }}
 
-      - uses: google-github-actions/setup-gcloud@v2
+      - name: Install gcloud
+        uses: google-github-actions/setup-gcloud@v2
 
-      - name: Build and push image to Artifact Registry
+      - name: Build the image and push it to Artifact Registry
         run: |
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build -t "$IMAGE" app
           docker push "$IMAGE"
 
-      # Only the image changes; env/secrets/VPC/scaling stay as Terraform set them.
-      - name: Deploy new revision
+      # Only the image changes. Env vars, passwords, network and scaling stay as Terraform set them.
+      - name: Start the new version on Cloud Run
         run: |
           gcloud run deploy "$SERVICE" \
             --image "$IMAGE" \
@@ -47,7 +58,9 @@ jobs:
             --project "$PROJECT_ID" \
             --quiet
 
-      - name: Smoke test through the load balancer (DNS -> LB -> Cloud Run -> SQL/Redis/GCS)
+      # Calls /e2e on the live site: DNS -> load balancer -> Cloud Run -> Cloud SQL, Redis, Cloud Storage.
+      # Retries for up to 5 minutes while the new version starts.
+      - name: Test the live site
         if: ${{ vars.APP_URL != '' }}
         run: |
           for i in $(seq 1 30); do

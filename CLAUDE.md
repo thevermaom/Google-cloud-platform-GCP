@@ -15,6 +15,11 @@
 - Apply order: apis → vpc, artifact-registry, bucket, secrets → sql, redis → iam → cloudrun → load-balancer → github-actions. Destroy in reverse.
 - Pass values between folders through `outputs.tf` + `remote.tf`. Never hard-code another folder's resource IDs.
 
+## Keep it simple (rule)
+
+- The user is learning: keep every file short, with plain-English comments, one job per file.
+- `app/`: `main.py` wires things up; one file per feature (`menu.py`, `orders.py`, `kitchen.py`, `health.py`); the page is `static/index.html` + `style.css` + `app.js`.
+
 ## App and deploys (rule)
 
 - Infrastructure changes go through Terraform only. App code changes go through GitHub Actions only (push to `main` under `app/`).

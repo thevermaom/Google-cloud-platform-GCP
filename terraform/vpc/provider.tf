@@ -1,23 +1,24 @@
-# Terraform + provider setup for the vpc/ folder, and where its state is stored.
+# Which plugins this folder uses, and where its state file is kept.
 
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.6" # Minimum Terraform version
 
   required_providers {
-    # Plugin that creates GCP resources
     google = {
-      source  = "hashicorp/google"
-      version = "~> 6.0"
+      source  = "hashicorp/google" # Plugin that creates GCP resources
+      version = "~> 6.0"           # Any 6.x version
     }
   }
 
-  # Remote state: same bucket for every folder, a different prefix for each.
+  # State file = Terraform's memory of what it created.
+  # Every folder uses the same bucket, each with its own prefix.
   backend "gcs" {
     bucket = "gold-gadget-457322-s4-app-tfstate"
     prefix = "terraform/vpc"
   }
 }
 
+# Default project and region for everything in this folder
 provider "google" {
   project = var.project_id
   region  = var.region

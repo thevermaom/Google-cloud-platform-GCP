@@ -1,17 +1,20 @@
-# Global external HTTP(S) load balancer in front of Cloud Run.
-# Path: static IP -> forwarding rule -> proxy -> URL map -> backend -> serverless NEG -> Cloud Run
-# Apply after: cloudrun/.
+# STEP 10. The load balancer: the website's public front door.
+#
+# How a visitor reaches the app:
+#   IP address -> forwarding rule (port 80 or 443) -> proxy -> URL map -> backend -> NEG -> Cloud Run
 
+# 1. A fixed public IP address
 resource "google_compute_global_address" "lb" {
   name = "app-lb-ip"
 }
 
+# The website's address. Without your own domain we use <IP>.nip.io,
+# a free public DNS name that always points to the IP inside it.
 locals {
-  # No domain of your own? <ip>.nip.io resolves to <ip> through public DNS.
   domain = var.domain != "" ? var.domain : "${google_compute_global_address.lb.address}.nip.io"
 }
 
-# Serverless NEG: tells the load balancer "send traffic to this Cloud Run service"
+# 2. NEG ("network endpoint group"): points the load balancer at our Cloud Run service
 resource "google_compute_region_network_endpoint_group" "run" {
   name                  = "app-run-neg"
   region                = var.region
@@ -21,6 +24,7 @@ resource "google_compute_region_network_endpoint_group" "run" {
   }
 }
 
+# 3. Backend: the group of places traffic can go (here, just the NEG)
 resource "google_compute_backend_service" "app" {
   name                  = "app-backend"
   load_balancing_scheme = "EXTERNAL_MANAGED"
@@ -31,12 +35,13 @@ resource "google_compute_backend_service" "app" {
   }
 }
 
+# 4. URL map: which backend gets which URL (here, everything goes to one backend)
 resource "google_compute_url_map" "app" {
   name            = "app-url-map"
   default_service = google_compute_backend_service.app.id
 }
 
-# ---- HTTP :80 ----
+# 5a. HTTP (port 80): proxy + forwarding rule
 resource "google_compute_target_http_proxy" "app" {
   name    = "app-http-proxy"
   url_map = google_compute_url_map.app.id
@@ -50,14 +55,14 @@ resource "google_compute_global_forwarding_rule" "http" {
   target                = google_compute_target_http_proxy.app.id
 }
 
-# ---- HTTPS :443 with a Google-managed certificate ----
+# 5b. HTTPS (port 443): a free certificate from Google + proxy + forwarding rule
 resource "google_compute_managed_ssl_certificate" "app" {
-  name = "app-cert-${substr(md5(local.domain), 0, 6)}"
+  name = "app-cert-${substr(md5(local.domain), 0, 6)}" # Name changes if the domain changes
   managed {
     domains = [local.domain]
   }
   lifecycle {
-    create_before_destroy = true
+    create_before_destroy = true # On a domain change, make the new certificate before removing the old one
   }
 }
 
