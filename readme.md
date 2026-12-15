@@ -95,6 +95,19 @@ gcloud storage ls gs://$PROJECT_ID-app-data/visits/
 curl -s https://<service>-<hash>.asia-south1.run.app/  # direct URL → 404/403 (ingress is LB-only), as intended
 ```
 
+## The guestbook website
+
+Open `http://<LB_IP>.nip.io/`. It's a small guestbook ([app/web.py](app/web.py)) that shows each service at work:
+
+| Action | Cloud SQL | Redis | Cloud Storage |
+|---|---|---|---|
+| Open the page | `SELECT … FROM notes` (only if the cache is empty) | `INCR site:views`; `GET`/`SET notes:list` (60 s cache) | — |
+| Post a note | `INSERT INTO notes …` | `DEL notes:list` (clears the cache) | uploads the attachment to `uploads/…` |
+| Delete a note | `DELETE FROM notes …` | `DEL notes:list` | deletes the attachment |
+| Click an attachment | looks up the object path | — | Cloud Run streams the file from the private bucket |
+
+The page shows whether the list came from **Cloud SQL** or from the **Redis cache**. After every action, a "What just happened" box lists each step.
+
 ## Cost and cleanup
 
 The approximate monthly cost while it runs is: Redis 1 GB basic about $35, LB about $18, Cloud SQL f1-micro about $10, and Cloud Run near $0 when idle.
