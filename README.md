@@ -90,3 +90,14 @@ curl http://136.68.160.178.nip.io/e2e       # Cloud SQL + Redis + bucket all wor
 ## Cost
 
 About ₹200–300 a day while running (mostly Redis, the load balancer and Cloud SQL). Cloud Run costs nearly nothing when idle.
+
+
+
+# application in GCP (how it is working ) and what each files does
+
+https://claude.ai/artifact/5LHuFByg9ubjwbr8afr2E4#console
+
+
+
+
+
