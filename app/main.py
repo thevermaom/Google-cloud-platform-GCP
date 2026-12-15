@@ -1,81 +1,32 @@
-"""Small backoffice app that proves the end-to-end flow:
-DNS -> Load Balancer -> Cloud Run -> Cloud SQL + Redis + GCS.
+"""Backoffice app: DNS -> Load Balancer -> Cloud Run -> Cloud SQL + Redis + GCS.
+
+  /          guestbook website (web.py)
+  /api       JSON index
+  /e2e       write to Cloud SQL, Redis and GCS, read back (used by the CI smoke test)
+  /visits    current state of all three as JSON
+  /healthz   liveness
 """
 import json
-import os
 import uuid
 from datetime import datetime, timezone
 
-import redis
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from google.cloud import storage
-from psycopg_pool import ConnectionPool
+
+import web
+from services import bucket, db_pool, redis_client, revision
 
 app = FastAPI(title="backoffice")
-
-_pool = None
-_redis = None
-_bucket = None
+app.include_router(web.router)
 
 
-def db_pool() -> ConnectionPool:
-    global _pool
-    if _pool is None:
-        _pool = ConnectionPool(
-            conninfo="",
-            kwargs={
-                "host": os.environ["DB_HOST"],
-                "dbname": os.environ.get("DB_NAME", "appdb"),
-                "user": os.environ.get("DB_USER", "app"),
-                "password": os.environ["DB_PASS"],
-                "connect_timeout": 5,
-            },
-            min_size=1,
-            max_size=5,
-            open=True,
-        )
-        with _pool.connection() as conn:
-            conn.execute(
-                """CREATE TABLE IF NOT EXISTS visits (
-                       id         SERIAL PRIMARY KEY,
-                       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                       client_ip  TEXT,
-                       revision   TEXT
-                   )"""
-            )
-    return _pool
-
-
-def redis_client() -> redis.Redis:
-    global _redis
-    if _redis is None:
-        _redis = redis.Redis(
-            host=os.environ["REDIS_HOST"],
-            port=int(os.environ.get("REDIS_PORT", "6379")),
-            socket_timeout=5,
-            decode_responses=True,
-        )
-    return _redis
-
-
-def bucket() -> storage.Bucket:
-    global _bucket
-    if _bucket is None:
-        _bucket = storage.Client().bucket(os.environ["GCS_BUCKET"])
-    return _bucket
-
-
-def revision() -> str:
-    return os.environ.get("K_REVISION", "local")
-
-
-@app.get("/")
-def index():
+@app.get("/api")
+def api_index():
     return {
         "service": "backoffice",
         "revision": revision(),
         "endpoints": {
+            "/": "guestbook website",
             "/healthz": "liveness",
             "/e2e": "write to Cloud SQL, Redis and GCS, read back",
             "/visits": "read current state from all three",
