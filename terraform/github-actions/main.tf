@@ -1,10 +1,10 @@
-# Keyless auth for GitHub Actions (Workload Identity Federation) + a deployer SA.
+# Keyless login for GitHub Actions (Workload Identity Federation) + a deployer account.
 # No JSON key is ever created or stored in GitHub.
+# Apply after: artifact-registry/, iam/, cloudrun/, load-balancer/.
 
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "app-github-pool" # "github-pool" is taken by the gcp-practice stack
   display_name              = "GitHub Actions"
-  depends_on                = [google_project_service.apis]
 }
 
 resource "google_iam_workload_identity_pool_provider" "github" {
@@ -17,7 +17,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.repository" = "assertion.repository"
     "attribute.ref"        = "assertion.ref"
   }
-  # Only tokens from this one repo are accepted.
+  # Only tokens from this one repo are accepted
   attribute_condition = "assertion.repository == \"${var.github_repo}\""
 
   oidc {
@@ -28,9 +28,9 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 resource "google_service_account" "deployer" {
   account_id   = "github-deployer"
   display_name = "GitHub Actions deployer"
-  depends_on   = [google_project_service.apis]
 }
 
+# Let GitHub Actions runs from the repo log in as the deployer
 resource "google_service_account_iam_member" "deployer_wif" {
   service_account_id = google_service_account.deployer.name
   role               = "roles/iam.workloadIdentityUser"
@@ -39,22 +39,22 @@ resource "google_service_account_iam_member" "deployer_wif" {
 
 # Push images
 resource "google_artifact_registry_repository_iam_member" "deployer_push" {
-  location   = google_artifact_registry_repository.app.location
-  repository = google_artifact_registry_repository.app.name
+  location   = data.terraform_remote_state.artifact_registry.outputs.location
+  repository = data.terraform_remote_state.artifact_registry.outputs.repository_name
   role       = "roles/artifactregistry.writer"
   member     = "serviceAccount:${google_service_account.deployer.email}"
 }
 
-# Deploy new revisions
+# Deploy new Cloud Run revisions
 resource "google_project_iam_member" "deployer_run" {
   project = var.project_id
   role    = "roles/run.developer"
   member  = "serviceAccount:${google_service_account.deployer.email}"
 }
 
-# Allowed to deploy revisions that run as the runtime SA
+# Deploy revisions that run as the runtime account
 resource "google_service_account_iam_member" "deployer_actas_runtime" {
-  service_account_id = google_service_account.runtime.name
+  service_account_id = data.terraform_remote_state.iam.outputs.runtime_sa_name
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.deployer.email}"
 }

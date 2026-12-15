@@ -1,12 +1,12 @@
-# Step 2 + 3: custom VPC with one subnet in an India region.
-# A GCP VPC is global; subnets are regional (unlike AWS where a VPC is per region).
+# The private network. A GCP VPC is global; its subnets are regional.
+# Apply after: apis/.
 
 resource "google_compute_network" "vpc" {
   name                    = "app-vpc"
-  auto_create_subnetworks = false
-  depends_on              = [google_project_service.apis]
+  auto_create_subnetworks = false # We create our own subnet below
 }
 
+# Subnet in Mumbai. Cloud Run attaches here (Direct VPC egress).
 resource "google_compute_subnetwork" "app" {
   name                     = "app-subnet-${var.region}"
   ip_cidr_range            = var.subnet_cidr
@@ -15,8 +15,8 @@ resource "google_compute_subnetwork" "app" {
   private_ip_google_access = true
 }
 
-# Private Services Access: a peering range Google uses to place
-# Cloud SQL and Memorystore Redis on private IPs reachable from our VPC.
+# Private Services Access: an IP range Google uses to give Cloud SQL and Redis
+# private addresses that our VPC can reach.
 resource "google_compute_global_address" "psa" {
   name          = "psa-range"
   purpose       = "VPC_PEERING"

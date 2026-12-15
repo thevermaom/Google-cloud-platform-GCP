@@ -1,8 +1,9 @@
-# Step 5: Global external Application Load Balancer -> serverless NEG -> Cloud Run.
+# Global external HTTP(S) load balancer in front of Cloud Run.
+# Path: static IP -> forwarding rule -> proxy -> URL map -> backend -> serverless NEG -> Cloud Run
+# Apply after: cloudrun/.
 
 resource "google_compute_global_address" "lb" {
-  name       = "app-lb-ip"
-  depends_on = [google_project_service.apis]
+  name = "app-lb-ip"
 }
 
 locals {
@@ -10,12 +11,13 @@ locals {
   domain = var.domain != "" ? var.domain : "${google_compute_global_address.lb.address}.nip.io"
 }
 
+# Serverless NEG: tells the load balancer "send traffic to this Cloud Run service"
 resource "google_compute_region_network_endpoint_group" "run" {
   name                  = "app-run-neg"
   region                = var.region
   network_endpoint_type = "SERVERLESS"
   cloud_run {
-    service = google_cloud_run_v2_service.app.name
+    service = data.terraform_remote_state.cloudrun.outputs.service_name
   }
 }
 
@@ -48,7 +50,7 @@ resource "google_compute_global_forwarding_rule" "http" {
   target                = google_compute_target_http_proxy.app.id
 }
 
-# ---- HTTPS :443 with Google-managed cert (goes ACTIVE once DNS points at the LB IP) ----
+# ---- HTTPS :443 with a Google-managed certificate ----
 resource "google_compute_managed_ssl_certificate" "app" {
   name = "app-cert-${substr(md5(local.domain), 0, 6)}"
   managed {
