@@ -88,9 +88,9 @@ The workflow builds the image, pushes it to Artifact Registry, runs `gcloud run 
 
 ```bash
 APP=$(cd infra && terraform output -raw app_url_http)
-curl -s $APP/            # served by your revision, not "hello"
+curl -s $APP/            # the Masala Corner website
 curl -s $APP/e2e | jq    # inserts a DB row, INCRs Redis, writes and reads a GCS object; "ok": true
-curl -s $APP/visits | jq # last 10 DB rows, Redis counter, GCS objects
+curl -s $APP/api/menu | jq .source   # "sql" the first time, then "redis" for 60 s
 gcloud storage ls gs://$PROJECT_ID-app-data/visits/
 curl -s https://<service>-<hash>.asia-south1.run.app/  # direct URL → 404/403 (ingress is LB-only), as intended
 ```
