@@ -26,7 +26,8 @@ def api_index():
         "service": "backoffice",
         "revision": revision(),
         "endpoints": {
-            "/": "guestbook website",
+            "/": "interactive website",
+            "/api/hello, /api/messages, /api/photos, /api/whoami": "website API (each response includes a timed trace)",
             "/healthz": "liveness",
             "/e2e": "write to Cloud SQL, Redis and GCS, read back",
             "/visits": "read current state from all three",

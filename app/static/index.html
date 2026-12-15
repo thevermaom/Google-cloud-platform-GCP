@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a website works: live on Google Cloud</title>
+<meta name="description" content="Click a button and watch your request travel through real Google Cloud servers, step by step.">
+<style>
+:root{
+  --bg:#f6f5f1; --card:#fff; --ink:#1b1f2a; --muted:#5f6675; --line:#e4e2dc; --soft:#efede7;
+  --you:#5b6472; --dns:#0f8b8d; --lb:#c77d00; --run:#6f4ad8; --sql:#2563c9; --redis:#d43d36; --gcs:#16804f;
+  --radius:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif}
+a{color:var(--sql)}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+h1,h2,h3{line-height:1.2;margin:0}
+button,input,textarea{font:inherit;color:inherit}
+
+/* hero */
+.hero{padding-top:40px;padding-bottom:22px}
+.eyebrow{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.02em;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.live{width:8px;height:8px;border-radius:50%;background:#1aa34a;box-shadow:0 0 0 0 rgba(26,163,74,.5);animation:live 2s infinite}
+@keyframes live{70%{box-shadow:0 0 0 8px rgba(26,163,74,0)}100%{box-shadow:0 0 0 0 rgba(26,163,74,0)}}
+.hero h1{font-size:clamp(28px,4.2vw,44px);letter-spacing:-.02em;max-width:820px}
+.lede{font-size:18px;color:var(--muted);max-width:760px;margin:12px 0 0}
+.stats{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:14px;color:var(--muted)}
+.stat b{color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* layout */
+.layout{display:grid;grid-template-columns:340px 1fr;gap:22px;align-items:start;padding-bottom:30px}
+@media(max-width:980px){.layout{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+.stack{display:flex;flex-direction:column;gap:14px}
+
+/* actions */
+.action h3{font-size:16px;display:flex;gap:8px;align-items:center}
+.action p{margin:6px 0 10px;color:var(--muted);font-size:14px}
+.action input[type=text],.action textarea{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;background:#fff;margin-bottom:8px}
+.action textarea{min-height:70px;resize:vertical}
+.action input:focus,.action textarea:focus{outline:2px solid var(--sql);outline-offset:-1px}
+.btn{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:9px;padding:10px 16px;font-weight:600;cursor:pointer;background:var(--ink);color:#fff}
+.btn:disabled{opacity:.45;cursor:wait}
+.btn.ghost{background:var(--soft);color:var(--ink)}
+.file{display:block;font-size:14px;margin-bottom:8px}
+.nudge{animation:nudge 1.4s ease-in-out 3}
+@keyframes nudge{50%{box-shadow:0 0 0 4px rgba(37,99,201,.25)}}
+.compare{font-size:13px;margin-top:10px;color:var(--muted)}
+.compare b{color:var(--ink)}
+
+/* diagram */
+.stage{position:relative}
+.diagram{position:relative;display:grid;grid-template-columns:repeat(4,1fr);
+  grid-template-areas:". dns . sql" "you lb run redis" ". . . gcs";gap:26px 20px;padding:6px}
+@media(max-width:640px){
+  .diagram{grid-template-columns:repeat(3,1fr);grid-template-areas:"you . dns" ". lb ." ". run ." "sql redis gcs";gap:22px 10px}
+}
+#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#lines line{stroke:#d6d3cb;stroke-width:2;stroke-dasharray:5 6;transition:stroke .3s}
+#lines line.hot{stroke:var(--ink);stroke-dasharray:none}
+.node{position:relative;z-index:1;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:10px 10px 9px;text-align:center;transition:border-color .25s,box-shadow .25s,transform .25s;min-width:0}
+.node .ico{width:38px;height:38px;border-radius:50%;margin:0 auto 6px;display:grid;place-items:center;font-size:19px;background:color-mix(in srgb,var(--c) 14%,#fff)}
+.node b{display:block;font-size:14px}
+.node small{display:block;font-size:11.5px;color:var(--muted)}
+.node em{display:block;font-style:normal;font-size:11.5px;color:var(--c);font-weight:600;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.node.on{border-color:var(--c);box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 18%,transparent);transform:translateY(-2px)}
+@media(max-width:640px){.node em{white-space:normal;word-break:break-all}.node .ico{width:32px;height:32px;font-size:16px}.node b{font-size:12.5px}.node small{font-size:10.5px}}
+#dot{position:absolute;left:0;top:0;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:var(--ink);
+  box-shadow:0 0 0 4px rgba(27,31,42,.15);z-index:2;opacity:0;pointer-events:none}
+.legend{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px;font-size:13px;color:var(--muted)}
+.legend label{display:flex;gap:6px;align-items:center;cursor:pointer}
+
+/* story */
+.story{margin-top:14px}
+.story h2{font-size:18px}
+.story .hint{color:var(--muted);font-size:14px;margin:4px 0 0}
+#steps{list-style:none;margin:12px 0 0;padding:0;counter-reset:s}
+#steps li{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;padding:10px 0;border-top:1px solid var(--soft);animation:in .3s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(4px)}}
+#steps .chip{grid-row:span 3;align-self:start;font-size:11.5px;font-weight:700;color:#fff;background:var(--c);border-radius:999px;padding:2px 9px;white-space:nowrap;margin-top:2px}
+#steps .t{font-weight:600}
+#steps .ms{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+#steps .d{grid-column:2/4;font-size:12.5px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-word}
+#steps .r{grid-column:2/4;font-size:14px}
+#steps .e{grid-column:2/4;font-size:14px;color:var(--redis);font-weight:600}
+.summary{margin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--soft);font-size:15px}
+.summary:empty{display:none}
+
+/* wall */
+.section{padding-top:34px;padding-bottom:10px}
+.section>h2{font-size:24px;margin-bottom:4px}
+.section>p{color:var(--muted);margin:0 0 16px}
+.wall{display:grid;grid-template-columns:1.1fr 1fr;gap:22px}
+@media(max-width:860px){.wall{grid-template-columns:1fr}}
+.msg{padding:11px 0;border-top:1px solid var(--soft)}
+.msg:first-of-type{border-top:0}
+.msg .who{font-size:13px;color:var(--muted)}
+.msg .who b{color:var(--ink)}
+.msg .txt{white-space:pre-wrap;word-break:break-word}
+.empty{color:var(--muted);font-size:14px}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.photo{margin:0;background:var(--soft);border-radius:10px;overflow:hidden}
+.photo img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#e9e6df}
+.photo figcaption{font-size:12.5px;padding:6px 8px;color:var(--muted);word-break:break-word}
+.tag{display:inline-block;font-size:11.5px;font-weight:700;color:#fff;background:var(--c);border-radius:999px;padding:1px 8px;vertical-align:1px}
+
+/* analogy */
+.analogy{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.analogy .card{border-top:4px solid var(--c)}
+.analogy h3{font-size:16px;display:flex;align-items:center;gap:8px}
+.analogy .tech{font-size:12.5px;color:var(--c);font-weight:700;margin:2px 0 6px}
+.analogy p{margin:0;font-size:14.5px;color:var(--muted)}
+footer{padding-top:36px;padding-bottom:48px;color:var(--muted);font-size:14px}
+footer .card{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+footer h3{font-size:15px;color:var(--ink);margin-bottom:6px}
+footer p{margin:0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="hero wrap">
+  <p class="eyebrow"><span class="live"></span> Live on Google Cloud · Mumbai, India</p>
+  <h1>See what happens when you use a website</h1>
+  <p class="lede">Every button on this page sends a real request through real Google Cloud machines. Watch it travel, see which part does what, and how many milliseconds each step takes.</p>
+  <div class="stats" aria-live="polite">
+    <span class="stat">👋 Visitors <b id="s-visitors">…</b></span>
+    <span class="stat">✍️ Messages <b id="s-messages">…</b></span>
+    <span class="stat">🖼️ Photos <b id="s-photos">…</b></span>
+    <span class="stat">⚙️ Served by container <b id="s-container">…</b></span>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <!-- Things you can do -->
+  <section class="stack" aria-label="Try it">
+    <div class="card action" id="a-read">
+      <h3>📖 Read the guestbook</h3>
+      <p>Press it <b>twice</b>. The first time the answer comes from the database. The second time it comes from fast memory, and it's quicker.</p>
+      <button class="btn" data-act="read">Read messages</button>
+      <div class="compare" id="compare"></div>
+    </div>
+
+    <form class="card action" id="a-write">
+      <h3>✍️ Sign the guestbook</h3>
+      <p>Your message is saved in a real database, so everyone who visits can read it.</p>
+      <input type="text" name="name" maxlength="40" placeholder="Your first name (optional)" autocomplete="given-name">
+      <textarea name="text" maxlength="280" placeholder="Say hello…" required></textarea>
+      <button class="btn" type="submit">Save my message</button>
+    </form>
+
+    <form class="card action" id="a-photo">
+      <h3>🖼️ Add a photo</h3>
+      <p>The picture goes to file storage, and the database remembers where it is.</p>
+      <input class="file" type="file" name="file" accept="image/png,image/jpeg,image/gif,image/webp" required>
+      <input type="text" name="caption" maxlength="140" placeholder="Caption (optional)">
+      <button class="btn" type="submit">Upload photo</button>
+    </form>
+
+    <div class="card action">
+      <h3>🔁 Which server answered me?</h3>
+      <p>Google runs copies of the app on demand: more when it's busy, none when nobody is visiting.</p>
+      <button class="btn ghost" data-act="whoami">Ask the server</button>
+      <div class="compare" id="whoami"></div>
+    </div>
+  </section>
+
+  <!-- Diagram + story -->
+  <section class="stage" id="stage" aria-label="What happened">
+    <div class="card">
+      <div class="diagram" id="diagram">
+        <svg id="lines" aria-hidden="true"></svg>
+        <div class="node" data-node="you"   style="grid-area:you;--c:var(--you)"><div class="ico">🧑</div><b>You</b><small>your web browser</small><em id="v-you">&nbsp;</em></div>
+        <div class="node" data-node="dns"   style="grid-area:dns;--c:var(--dns)"><div class="ico">📒</div><b>Address book</b><small>DNS</small><em id="v-dns">&nbsp;</em></div>
+        <div class="node" data-node="lb"    style="grid-area:lb;--c:var(--lb)"><div class="ico">🚪</div><b>Front door</b><small>Load balancer</small><em id="v-lb">&nbsp;</em></div>
+        <div class="node" data-node="run"   style="grid-area:run;--c:var(--run)"><div class="ico">⚙️</div><b>App server</b><small>Cloud Run</small><em id="v-run">&nbsp;</em></div>
+        <div class="node" data-node="sql"   style="grid-area:sql;--c:var(--sql)"><div class="ico">🗄️</div><b>Database</b><small>Cloud SQL</small><em id="v-sql">&nbsp;</em></div>
+        <div class="node" data-node="redis" style="grid-area:redis;--c:var(--redis)"><div class="ico">⚡</div><b>Fast memory</b><small>Redis</small><em id="v-redis">&nbsp;</em></div>
+        <div class="node" data-node="gcs"   style="grid-area:gcs;--c:var(--gcs)"><div class="ico">📦</div><b>File storage</b><small>Cloud Storage</small><em id="v-gcs">&nbsp;</em></div>
+        <div id="dot"></div>
+      </div>
+      <div class="legend">
+        <span>The dot is your request. Dashed lines are the paths it can take.</span>
+        <label><input type="checkbox" id="fast"> Fast animation</label>
+      </div>
+    </div>
+
+    <div class="card story" aria-live="polite">
+      <h2 id="story-title">Loading…</h2>
+      <p class="hint" id="story-hint">Your visit is being sent to Google Cloud.</p>
+      <ol id="steps"></ol>
+      <p class="summary" id="summary"></p>
+    </div>
+  </section>
+</main>
+
+<section class="wrap section" id="wall">
+  <h2>The guestbook</h2>
+  <p>Everything here is stored in this project's Google Cloud database and file storage.</p>
+  <div class="wall">
+    <div class="card">
+      <h3 style="font-size:16px;margin-bottom:6px">Messages <span id="wall-source"></span></h3>
+      <div id="messages"><p class="empty">Press <b>Read messages</b> to load them.</p></div>
+    </div>
+    <div class="card">
+      <h3 style="font-size:16px;margin-bottom:10px">Photos</h3>
+      <div class="photos" id="photos"><p class="empty">No photos yet.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap section">
+  <h2>Think of it like a restaurant</h2>
+  <p>Each box in the diagram has a simple everyday equivalent.</p>
+  <div class="analogy">
+    <div class="card" style="--c:var(--you)"><h3>🧑 You</h3><div class="tech">Your web browser</div><p>The customer who walks in and places an order.</p></div>
+    <div class="card" style="--c:var(--dns)"><h3>📒 Address book</h3><div class="tech">DNS</div><p>Like a maps app: it turns the restaurant's name into its street address (an IP number). Your browser looks it up once and remembers it.</p></div>
+    <div class="card" style="--c:var(--lb)"><h3>🚪 Front door</h3><div class="tech">Load balancer</div><p>The host at the door. It greets every customer, handles security (HTTPS), and passes each order to a kitchen that's free.</p></div>
+    <div class="card" style="--c:var(--run)"><h3>⚙️ App server</h3><div class="tech">Cloud Run</div><p>The kitchen. When it gets busy, Google calls in more chefs automatically. When it's empty, everyone goes home, and it costs nothing.</p></div>
+    <div class="card" style="--c:var(--sql)"><h3>🗄️ Database</h3><div class="tech">Cloud SQL (PostgreSQL)</div><p>The big order book. It never forgets anything, but looking things up takes a moment.</p></div>
+    <div class="card" style="--c:var(--redis)"><h3>⚡ Fast memory</h3><div class="tech">Memorystore (Redis)</div><p>A sticky note by the counter with the most-asked-for answers. Instant to read, but thrown away after 30 seconds so it never gets too old.</p></div>
+    <div class="card" style="--c:var(--gcs)"><h3>📦 File storage</h3><div class="tech">Cloud Storage</div><p>The store room for big things like photos. The order book only writes down which shelf each item is on.</p></div>
+  </div>
+</section>
+
+<footer class="wrap">
+  <div class="card">
+    <div><h3>🔒 Private by design</h3><p>The database and fast memory have no public internet address. Only the app server can reach them, through a private network (VPC) in Mumbai.</p></div>
+    <div><h3>🏗️ Built as code</h3><p>Every server, network and permission was created with Terraform. Each code change is deployed automatically by GitHub Actions. <a href="https://github.com/thevermaom/Google-cloud-platform-GCP" target="_blank" rel="noopener">See the source</a>.</p></div>
+    <div><h3>🧪 For the curious</h3><p>Raw data: <a href="/api/hello">/api/hello</a> · <a href="/api/messages">/api/messages</a> · <a href="/api/whoami">/api/whoami</a> · <a href="/e2e">/e2e</a></p></div>
+  </div>
+</footer>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const NODE = {
+  you:   { name: "You",          color: "var(--you)" },
+  dns:   { name: "Address book", color: "var(--dns)" },
+  lb:    { name: "Front door",   color: "var(--lb)" },
+  run:   { name: "App server",   color: "var(--run)" },
+  sql:   { name: "Database",     color: "var(--sql)" },
+  redis: { name: "Fast memory",  color: "var(--redis)" },
+  gcs:   { name: "File storage", color: "var(--gcs)" },
+};
+const LINKS = [["you","dns"],["you","lb"],["lb","run"],["run","sql"],["run","redis"],["run","gcs"]];
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const state = { busy: false, last: { sql: null, redis: null }, stats: {} };
+
+/* ---------- diagram geometry ---------- */
+function center(id) {
+  const d = $("#diagram").getBoundingClientRect();
+  const r = $(`[data-node="${id}"]`).getBoundingClientRect();
+  return [r.left - d.left + r.width / 2, r.top - d.top + r.height / 2];
+}
+function drawLines() {
+  const svg = $("#lines");
+  svg.innerHTML = "";
+  for (const [a, b] of LINKS) {
+    const [x1, y1] = center(a), [x2, y2] = center(b);
+    const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    Object.entries({ x1, y1, x2, y2 }).forEach(([k, v]) => l.setAttribute(k, v));
+    l.dataset.link = [a, b].sort().join("-");
+    svg.appendChild(l);
+  }
+}
+new ResizeObserver(drawLines).observe($("#diagram"));
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const hop = () => (reduced ? 0 : $("#fast").checked ? 180 : 520);
+
+function light(id) {
+  document.querySelectorAll(".node.on").forEach(n => n.classList.remove("on"));
+  if (id) $(`[data-node="${id}"]`).classList.add("on");
+}
+async function travel(a, b) {
+  const dot = $("#dot");
+  const [x1, y1] = center(a), [x2, y2] = center(b);
+  const line = $(`#lines line[data-link="${[a, b].sort().join("-")}"]`);
+  line && line.classList.add("hot");
+  dot.style.opacity = 1;
+  dot.style.background = NODE[b].color;
+  const d = hop();
+  if (d) {
+    await dot.animate(
+      [{ transform: `translate(${x1}px,${y1}px)` }, { transform: `translate(${x2}px,${y2}px)` }],
+      { duration: d, easing: "ease-in-out", fill: "forwards" }
+    ).finished;
+  } else {
+    dot.style.transform = `translate(${x2}px,${y2}px)`;
+  }
+  line && line.classList.remove("hot");
+  light(b);
+}
+
+/* ---------- story ---------- */
+function addStep(s) {
+  const li = document.createElement("li");
+  li.style.setProperty("--c", NODE[s.node].color);
+  const chip = document.createElement("span"); chip.className = "chip"; chip.textContent = NODE[s.node].name;
+  const t = document.createElement("span"); t.className = "t"; t.textContent = s.title;
+  const ms = document.createElement("span"); ms.className = "ms"; ms.textContent = s.ms != null ? `${fmtMs(s.ms)}` : "";
+  li.append(chip, t, ms);
+  if (s.result) { const r = document.createElement("span"); r.className = "r"; r.textContent = s.result; li.append(r); }
+  if (s.error)  { const e = document.createElement("span"); e.className = "e"; e.textContent = "⚠️ " + s.error; li.append(e); }
+  if (s.detail) { const d = document.createElement("span"); d.className = "d"; d.textContent = s.detail; li.append(d); }
+  $("#steps").append(li);
+}
+const fmtMs = ms => (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + " ms";
+function ago(seconds) {
+  if (seconds < 60) return `${seconds} seconds ago`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} minutes ago`;
+  return `${(seconds / 3600).toFixed(1)} hours ago`;
+}
+function since(iso) {
+  return ago(Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000)));
+}
+
+/* ---------- one request, animated ---------- */
+async function play({ title, hint, intro, request }) {
+  if (state.busy) return null;
+  state.busy = true;
+  document.querySelectorAll("button").forEach(b => (b.disabled = true));
+  if (innerWidth < 980) $("#stage").scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+
+  $("#story-title").textContent = title;
+  $("#story-hint").textContent = hint || "";
+  $("#steps").innerHTML = "";
+  $("#summary").textContent = "";
+
+  // Send the real request now, animate while it travels.
+  const t0 = performance.now();
+  const pending = request().then(async res => {
+    let data = {};
+    try { data = await res.json(); } catch { data = { ok: false, error: `The server answered with HTTP ${res.status}` }; }
+    data.httpStatus = res.status;
+    data.rtt = performance.now() - t0;
+    return data;
+  }).catch(err => ({ ok: false, error: "Couldn't reach the server: " + err.message, steps: [], rtt: performance.now() - t0 }));
+
+  light("you");
+  addStep({ node: "you", title: intro, result: "Your browser sends the request over the internet." });
+  await sleep(hop());
+
+  const data = await pending;
+  const edge = data.edge || {}, sb = data.served_by || {};
+  if (edge.client_ip) $("#v-you").textContent = edge.client_ip;
+  if (edge.host) $("#v-dns").textContent = edge.host;
+  if (edge.lb_ip) $("#v-lb").textContent = edge.lb_ip;
+  if (sb.container) { $("#v-run").textContent = "container " + sb.container; $("#s-container").textContent = sb.container; }
+
+  await travel("you", "dns");
+  addStep({ node: "dns", title: "Looked up the address",
+            result: `“${edge.host || location.host}” lives at ${edge.lb_ip || "Google's address"}.`,
+            detail: "DNS lookup. Your browser remembers this, so it doesn't ask every time." });
+  await travel("dns", "you");
+  await travel("you", "lb");
+  addStep({ node: "lb", title: "Arrived at the front door",
+            result: "Google's load balancer checked the request and picked an app server to handle it.",
+            detail: `Global HTTP(S) load balancer · ${edge.lb_ip || ""}` });
+  await travel("lb", "run");
+  addStep({ node: "run", title: "The app server got to work",
+            result: sb.container ? `Container ${sb.container} in ${sb.region === "asia-south1" ? "Mumbai" : sb.region} took the job. It started ${ago(sb.uptime_s)}.` : "",
+            detail: `Cloud Run · version ${sb.revision || "?"}` });
+
+  for (const s of data.steps || []) {
+    await travel("run", s.node);
+    addStep(s);
+    await sleep(hop() / 2);
+    await travel(s.node, "run");
+  }
+
+  await travel("run", "lb");
+  await travel("lb", "you");
+  if (data.ok) {
+    addStep({ node: "you", title: "Answer delivered",
+              result: `Total time: ${fmtMs(data.rtt)} for the whole round trip. The server's own work took ${fmtMs(data.server_ms)}. The rest was the journey over the internet.` });
+  } else {
+    addStep({ node: "you", title: "Something went wrong", error: data.error || "Unknown error" });
+  }
+  await sleep(hop());
+  light(null);
+  $("#dot").style.opacity = 0;
+
+  state.busy = false;
+  document.querySelectorAll("button").forEach(b => (b.disabled = false));
+  return data;
+}
+
+/* ---------- stats & wall ---------- */
+function setStats(p) {
+  Object.assign(state.stats, p);
+  const s = state.stats;
+  if (s.visitors != null) { $("#s-visitors").textContent = s.visitors; $("#v-redis").textContent = `${s.visitors} visitors`; }
+  if (s.messages != null) { $("#s-messages").textContent = s.messages; $("#v-sql").textContent = `${s.messages} messages`; }
+  if (s.photos != null)   { $("#s-photos").textContent = s.photos;   $("#v-gcs").textContent = `${s.photos} photos`; }
+}
+function renderMessages(list, prepend = false) {
+  const box = $("#messages");
+  if (!prepend) box.innerHTML = "";
+  if (!list.length && !prepend) { box.innerHTML = '<p class="empty">No messages yet. Be the first to sign!</p>'; return; }
+  $(".empty", box)?.remove();
+  for (const m of prepend ? list : list) {
+    const div = document.createElement("div"); div.className = "msg";
+    const who = document.createElement("div"); who.className = "who";
+    const b = document.createElement("b"); b.textContent = m.name;
+    who.append(b, document.createTextNode(" · " + since(m.at)));
+    const txt = document.createElement("div"); txt.className = "txt"; txt.textContent = m.text;
+    div.append(who, txt);
+    prepend ? box.prepend(div) : box.append(div);
+  }
+}
+function renderPhotos(list, prepend = false) {
+  const box = $("#photos");
+  if (!prepend) box.innerHTML = "";
+  if (!list.length && !prepend) { box.innerHTML = '<p class="empty">No photos yet.</p>'; return; }
+  $(".empty", box)?.remove();
+  for (const p of list) {
+    const fig = document.createElement("figure"); fig.className = "photo";
+    const img = document.createElement("img"); img.src = p.url; img.alt = p.caption; img.loading = "lazy";
+    const cap = document.createElement("figcaption"); cap.textContent = `${p.caption} · ${p.name}`;
+    fig.append(img, cap);
+    prepend ? box.prepend(fig) : box.append(fig);
+  }
+}
+function sourceTag(source) {
+  const el = $("#wall-source"); el.innerHTML = "";
+  const t = document.createElement("span"); t.className = "tag";
+  t.style.setProperty("--c", source === "redis" ? "var(--redis)" : "var(--sql)");
+  t.textContent = source === "redis" ? "from fast memory" : "from the database";
+  el.append(t);
+}
+
+/* ---------- actions ---------- */
+const json = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+async function doRead() {
+  const data = await play({
+    title: "📖 Reading the guestbook",
+    hint: "The app checks fast memory first. Only if the answer isn't there does it ask the database.",
+    intro: "You asked to read the messages",
+    request: () => fetch("/api/messages", { cache: "no-store" }),
+  });
+  if (!data || !data.ok) return;
+  renderMessages(data.messages);
+  sourceTag(data.source);
+  const lookup = data.source === "redis"
+    ? data.steps.find(s => s.node === "redis")
+    : data.steps.find(s => s.node === "sql");
+  if (lookup) state.last[data.source] = lookup.ms;
+  $("#summary").textContent = data.source === "redis"
+    ? `⚡ Answered from fast memory: the database wasn't needed at all. This saved copy expires in at most 30 seconds, then the next reader gets a fresh copy from the database.`
+    : `🗄️ Answered by the database, and a copy is now in fast memory. Press "Read messages" again and watch the dot skip the database.`;
+  const { sql, redis } = state.last;
+  $("#compare").innerHTML = "";
+  if (sql != null || redis != null) {
+    const parts = [];
+    if (sql != null) parts.push(`Database lookup: <b>${fmtMs(sql)}</b>`);
+    if (redis != null) parts.push(`Fast memory lookup: <b>${fmtMs(redis)}</b>`);
+    $("#compare").innerHTML = parts.join(" · ");
+  }
+}
+
+async function doWrite(e) {
+  e.preventDefault();
+  const f = e.target;
+  const text = f.text.value.trim();
+  if (!text) { f.text.focus(); return; }
+  const data = await play({
+    title: "✍️ Saving your message",
+    hint: "The database stores it permanently. Fast memory forgets its old copy so nobody sees an out-of-date list.",
+    intro: "You pressed “Save my message”",
+    request: () => json("/api/messages", { name: f.name.value, text }),
+  });
+  if (!data || !data.ok) return;
+  f.text.value = "";
+  renderMessages([data.message], true);
+  setStats({ messages: (state.stats.messages || 0) + 1 });
+  $("#summary").textContent = `✅ Saved! Your message is entry #${data.message.id} in the database. Anyone who visits now will see it.`;
+}
+
+async function doPhoto(e) {
+  e.preventDefault();
+  const f = e.target;
+  const file = f.file.files[0];
+  if (!file) return;
+  if (file.size > 3 * 1024 * 1024) { alert("That photo is bigger than 3 MB. Please pick a smaller one."); return; }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("caption", f.caption.value);
+  fd.append("name", $("#a-write").name.value);
+  const data = await play({
+    title: "🖼️ Uploading your photo",
+    hint: "Big files go to file storage. The database only keeps a note of where the file is.",
+    intro: `You uploaded “${file.name}” (${Math.round(file.size / 1024)} KB)`,
+    request: () => fetch("/api/photos", { method: "POST", body: fd }),
+  });
+  if (!data || !data.ok) return;
+  f.reset();
+  renderPhotos([data.photo], true);
+  setStats({ photos: (state.stats.photos || 0) + 1 });
+  $("#summary").textContent = "✅ Uploaded! When the photo shows up below, your browser is fetching it through the app server from private file storage.";
+}
+
+async function doWhoami() {
+  const data = await play({
+    title: "🔁 Which server answered?",
+    hint: "No database this time: the app server just reports who it is.",
+    intro: "You asked which server is handling your request",
+    request: () => fetch("/api/whoami", { cache: "no-store" }),
+  });
+  if (!data || !data.ok) return;
+  const sb = data.served_by;
+  $("#whoami").innerHTML = "";
+  const p = document.createElement("span");
+  p.textContent = `Container ${sb.container}, version ${sb.revision}, started ${ago(sb.uptime_s)}.`;
+  $("#whoami").append(p);
+  $("#summary").textContent = "When many people visit at once, Google starts more containers and you may get a different one. If nobody visits for a while, they all shut down, which is why the first visit after a quiet period can be a bit slower.";
+}
+
+$("[data-act=read]").addEventListener("click", doRead);
+$("[data-act=whoami]").addEventListener("click", doWhoami);
+$("#a-write").addEventListener("submit", doWrite);
+$("#a-photo").addEventListener("submit", doPhoto);
+
+/* ---------- on page load ---------- */
+(async () => {
+  drawLines();
+  fetch("/api/photos").then(r => r.json()).then(d => d.ok && renderPhotos(d.photos)).catch(() => {});
+  const data = await play({
+    title: "👋 You just visited this page",
+    hint: "This is what happened behind the scenes when the page loaded.",
+    intro: "You opened the website",
+    request: () => fetch("/api/hello", { cache: "no-store" }),
+  });
+  if (data && data.ok) {
+    setStats(data.stats);
+    $("#summary").textContent = `Welcome, visitor #${data.stats.visitors}! Now try “Read messages” on the left (press it twice).`;
+    $("#a-read").classList.add("nudge");
+  }
+})();
+</script>
+</body>
+</html>
